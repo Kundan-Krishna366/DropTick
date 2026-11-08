@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# OpsFleet
 
-## Getting Started
+OpsFleet is an open-source, simulation-first real-time fleet dispatch and optimization platform. It is intended to help teams model fleet operations, evaluate dispatch decisions, and incrementally introduce optimization capabilities on top of a reliable API foundation.
 
-First, run the development server:
+## Current phase
+
+Phase 0 — Project Foundation is complete. The project currently provides a minimal Next.js application and a liveness endpoint for the API.
+
+## Technology stack
+
+Implemented in this phase:
+
+- Next.js App Router
+- TypeScript
+- Node.js
+- Next.js Route Handlers
+
+Planned for later phases, but not configured yet:
+
+- PostgreSQL
+- Redis
+- Kafka
+- Background job processing
+- Real-time dispatch and optimization workflows
+
+## Prerequisites
+
+- Node.js 20 or newer
+- npm
+
+## Installation
+
+Install the existing project dependencies:
+
+```bash
+npm install
+```
+
+## Development
+
+Start the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in a browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Health API
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`GET /api/v1/health` is a liveness check for the running application. It does not check external services or claim that databases and queues are healthy.
 
-## Learn More
+Example response:
 
-To learn more about Next.js, take a look at the following resources:
+```json
+{
+  "success": true,
+  "data": {
+    "service": "opsfleet-api",
+    "status": "healthy",
+    "timestamp": "2026-11-07T10:00:00.000Z"
+  }
+}
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The timestamp is generated dynamically in ISO 8601 format for each request.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Current limitations
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- No database, cache, message broker, or background worker is configured.
+- No fleet, vehicle, driver, dispatch, or optimization domain logic is implemented.
+- The health endpoint is a liveness check only and does not perform dependency checks.
+- Authentication, authorization, persistence, observability, and production deployment configuration are not implemented yet.
