@@ -4,7 +4,7 @@ OpsFleet is an open-source, simulation-first real-time fleet dispatch and optimi
 
 ## Current phase
 
-Phase 0 — Project Foundation is complete. The project currently provides a minimal Next.js application and a liveness endpoint for the API.
+Phase 1 — Backend Architecture and API Foundation is complete. The project now provides reusable API response and error handling, Zod validation, a transport-independent service layer, and demonstration endpoint tests.
 
 ## Technology stack
 
@@ -14,6 +14,8 @@ Implemented in this phase:
 - TypeScript
 - Node.js
 - Next.js Route Handlers
+- Zod runtime validation
+- Vitest
 
 Planned for later phases, but not configured yet:
 
@@ -65,9 +67,31 @@ Example response:
 
 The timestamp is generated dynamically in ISO 8601 format for each request.
 
+## Validation example API
+
+`POST /api/v1/examples/validate` demonstrates the backend architecture without persisting data.
+
+Request:
+
+```json
+{
+  "name": "Example Agent",
+  "email": "agent@example.com"
+}
+```
+
+Successful requests return HTTP 200 with the validated data. Invalid JSON or input returns a standardized error response with HTTP 400 and structured validation details.
+
+Run the test suite with:
+
+```bash
+npm test
+```
+
 ## Current limitations
 
 - No database, cache, message broker, or background worker is configured.
 - No fleet, vehicle, driver, dispatch, or optimization domain logic is implemented.
 - The health endpoint is a liveness check only and does not perform dependency checks.
 - Authentication, authorization, persistence, observability, and production deployment configuration are not implemented yet.
+- The validation endpoint is an architecture demonstration, not an agent registration feature.

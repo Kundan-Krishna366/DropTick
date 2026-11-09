@@ -1,12 +1,9 @@
-import { NextResponse } from "next/server";
+import { successResponse } from "@/lib/api/responses";
 
 export function GET() {
-  return NextResponse.json({
-    success: true,
-    data: {
+  return successResponse({
       service: "opsfleet-api",
       status: "healthy",
       timestamp: new Date().toISOString(),
-    },
   });
 }
