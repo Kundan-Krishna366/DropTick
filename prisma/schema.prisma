@@ -1,0 +1,85 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AgentStatus {
+  AVAILABLE
+  BUSY
+  OFFLINE
+}
+
+enum DeliveryRequestStatus {
+  PENDING
+  ASSIGNING
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model Fleet {
+  id               String            @id @default(cuid())
+  name             String
+  agents           Agent[]
+  deliveryRequests DeliveryRequest[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+}
+
+model Agent {
+  id          String       @id @default(cuid())
+  name        String
+  email       String       @unique
+  status      AgentStatus  @default(OFFLINE)
+  fleetId     String
+  fleet       Fleet        @relation(fields: [fleetId], references: [id], onDelete: Cascade)
+  assignments Assignment[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([fleetId])
+  @@index([status])
+  @@index([fleetId, status])
+}
+
+model DeliveryRequest {
+  id          String                @id @default(cuid())
+  status      DeliveryRequestStatus @default(PENDING)
+  fleetId     String
+  fleet       Fleet                 @relation(fields: [fleetId], references: [id], onDelete: Cascade)
+  assignments Assignment[]
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  @@index([fleetId])
+  @@index([status])
+  @@index([fleetId, status])
+}
+
+model Assignment {
+  id        String           @id @default(cuid())
+  agentId   String
+  requestId String
+  status    AssignmentStatus @default(ACTIVE)
+  agent     Agent            @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  request   DeliveryRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([agentId])
+  @@index([requestId])
+  @@index([status])
+  @@index([requestId, status])
+}

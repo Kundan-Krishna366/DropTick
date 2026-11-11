@@ -4,22 +4,20 @@ OpsFleet is an open-source, simulation-first real-time fleet dispatch and optimi
 
 ## Current phase
 
-Phase 1 — Backend Architecture and API Foundation is complete. The project now provides reusable API response and error handling, Zod validation, a transport-independent service layer, and demonstration endpoint tests.
+Phase 2 — PostgreSQL and Prisma ORM is complete. The project now has a local PostgreSQL service, a Prisma 7 schema and migration, a lazy Prisma Client singleton using the PostgreSQL driver adapter, and a database readiness endpoint.
 
 ## Technology stack
 
-Implemented in this phase:
-
 - Next.js App Router
-- TypeScript
-- Node.js
-- Next.js Route Handlers
+- TypeScript and Node.js
 - Zod runtime validation
+- Prisma ORM 7.10.1 with `prisma-client` generator
+- PostgreSQL through `@prisma/adapter-pg` and `pg`
 - Vitest
 
-Planned for later phases, but not configured yet:
+Not configured yet:
 
-- PostgreSQL
+- PostGIS
 - Redis
 - Kafka
 - Background job processing
@@ -29,69 +27,103 @@ Planned for later phases, but not configured yet:
 
 - Node.js 20 or newer
 - npm
+- Docker and Docker Compose
 
-## Installation
+## Installation and environment
 
-Install the existing project dependencies:
+Install dependencies and create a local environment file:
 
 ```bash
 npm install
+cp .env.example .env
 ```
+
+The example uses PostgreSQL on `127.0.0.1:5433` so it does not conflict with another local PostgreSQL service on port 5432. `.env` is ignored by Git and must not contain committed secrets.
+
+## Local PostgreSQL
+
+Start the local database:
+
+```bash
+npm run db:up
+npm run db:status
+```
+
+The Compose service uses a persistent named volume and includes a PostgreSQL health check. Stop it with:
+
+```bash
+npm run db:down
+```
+
+View database logs with `npm run db:logs`.
+
+## Prisma workflow
+
+Generate the typed client after schema changes:
+
+```bash
+npm run prisma:generate
+```
+
+Create and apply a development migration:
+
+```bash
+npm run prisma:migrate -- --name describe_the_change
+```
+
+The initial migration is stored in `prisma/migrations`. Check migration state with:
+
+```bash
+npx prisma migrate status
+```
+
+Open Prisma Studio with:
+
+```bash
+npm run prisma:studio
+```
+
+The Prisma Client is generated under `src/generated/prisma` and is ignored because it is derived from `prisma/schema.prisma`.
 
 ## Development
 
-Start the development server:
+Start the application:
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in a browser.
+## API endpoints
 
-## Health API
+`GET /api/v1/health` is a liveness check. It does not check external services.
 
-`GET /api/v1/health` is a liveness check for the running application. It does not check external services or claim that databases and queues are healthy.
+`GET /api/v1/health/ready` performs `SELECT 1` through Prisma and reports readiness only when PostgreSQL connectivity succeeds. Database errors return the standardized generic internal error response without connection details.
 
-Example response:
+`POST /api/v1/examples/validate` remains a non-persistent validation architecture demonstration.
 
-```json
-{
-  "success": true,
-  "data": {
-    "service": "opsfleet-api",
-    "status": "healthy",
-    "timestamp": "2026-11-07T10:00:00.000Z"
-  }
-}
-```
+## Testing
 
-The timestamp is generated dynamically in ISO 8601 format for each request.
-
-## Validation example API
-
-`POST /api/v1/examples/validate` demonstrates the backend architecture without persisting data.
-
-Request:
-
-```json
-{
-  "name": "Example Agent",
-  "email": "agent@example.com"
-}
-```
-
-Successful requests return HTTP 200 with the validated data. Invalid JSON or input returns a standardized error response with HTTP 400 and structured validation details.
-
-Run the test suite with:
+Run lint and unit/endpoint tests:
 
 ```bash
+npm run lint
 npm test
 ```
 
+Integration tests require an explicitly selected test database. For the included Compose database, create an isolated database and apply migrations before running them:
+
+```bash
+docker compose exec -T postgres createdb -U opsfleet opsfleet_test
+TEST_DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_test?schema=public" \
+DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_test?schema=public" npx prisma migrate deploy
+TEST_DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_test?schema=public" npm run test:integration
+```
+
+The integration suite covers entity creation and retrieval, unique agent email, foreign keys, and assignment history. It skips unless `TEST_DATABASE_URL` is explicitly provided, preventing accidental writes to a normal development database.
+
 ## Current limitations
 
-- No database, cache, message broker, or background worker is configured.
-- No fleet, vehicle, driver, dispatch, or optimization domain logic is implemented.
-- The health endpoint is a liveness check only and does not perform dependency checks.
-- Authentication, authorization, persistence, observability, and production deployment configuration are not implemented yet.
-- The validation endpoint is an architecture demonstration, not an agent registration feature.
+- The schema contains only Fleet, Agent, DeliveryRequest, and Assignment foundations.
+- No geographic fields or PostGIS integration are implemented.
+- No authentication, authorization, observability, background workers, or real-time transport is implemented.
+- The readiness endpoint checks PostgreSQL connectivity only; it does not validate application-level data or future infrastructure.
