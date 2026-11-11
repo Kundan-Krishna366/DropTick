@@ -9,7 +9,7 @@ export async function createRequest(input: CreateRequestInput) {
   const fleet = await getPrismaClient().fleet.findUnique({ where: { id: input.fleetId }, select: { id: true } });
   if (!fleet) throw new ApplicationError("Fleet not found", "FLEET_NOT_FOUND", 404);
   try {
-    return await getPrismaClient().deliveryRequest.create({ data: { fleetId: input.fleetId, status: "PENDING" } });
+    return await getPrismaClient().deliveryRequest.create({ data: { ...input, status: "PENDING" } });
   } catch (error) {
     return mapDatabaseError(error, "fleet");
   }

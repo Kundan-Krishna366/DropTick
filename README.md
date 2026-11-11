@@ -4,7 +4,7 @@ OpsFleet is an open-source, simulation-first real-time fleet dispatch and optimi
 
 ## Current phase
 
-Phase 3 — Fleet, Agent and Delivery Request Management is complete. The project now provides database-backed CRUD, pagination, filtering, profile updates, and guarded status transitions for the core fleet-management resources.
+Phase 4 — Intelligent Dispatch Engine is complete. The project now provides deterministic, database-backed candidate ranking, transactional assignment, active-assignment constraints, and persistent dispatch idempotency.
 
 ## Technology stack
 
@@ -135,6 +135,19 @@ IN_PROGRESS -> COMPLETED
 
 Completed and cancelled requests are terminal states.
 
+Dispatch:
+
+- `POST /api/v1/dispatch`
+- `GET /api/v1/dispatch/:requestId`
+
+Dispatch requests require an `Idempotency-Key` header and a body containing only a delivery `requestId`. The server selects the nearest eligible agent in the same fleet using Haversine straight-line distance. Candidates must be `AVAILABLE`, have both current coordinates, and have no `ACTIVE` assignment. Agents are ranked by ascending distance with agent ID as the deterministic tie-breaker.
+
+Successful dispatch returns HTTP 201 with the request ID, assignment ID, selected agent ID, distance in kilometres, active assignment status, and `DISPATCHED` result. Reusing a completed key returns the original result; using a key for another request returns HTTP 409. If no eligible agent exists, the request remains `PENDING` and the operation returns `NO_ELIGIBLE_AGENT` with HTTP 409.
+
+Dispatch locks the request and selected agent inside one PostgreSQL transaction, rechecks availability and active assignments, creates the assignment, marks the agent `BUSY`, marks the request `ASSIGNED`, and persists the idempotency outcome. Partial unique indexes prevent more than one `ACTIVE` assignment per agent or delivery request while preserving historical assignments.
+
+The Haversine calculation uses Earth’s mean radius of approximately 6371 km. It measures straight-line distance, not road distance, route duration, traffic, or live GPS state. Coordinates are nullable for legacy records and are required for dispatch ranking.
+
 ## Testing
 
 Run lint and unit/endpoint tests:
@@ -153,12 +166,14 @@ DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_te
 TEST_DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_test?schema=public" npm run test:integration
 ```
 
-The integration suite covers entity creation and retrieval, pagination and filtering, unique agent email, foreign keys, profile updates, assignment history, missing resources, and status transitions. It skips unless `TEST_DATABASE_URL` is explicitly provided, preventing accidental writes to a normal development database.
+The integration suite covers entity creation and retrieval, pagination and filtering, unique agent email, foreign keys, profile updates, assignment history, missing resources, status transitions, candidate selection, no-agent behavior, idempotency, and concurrent dispatch. It skips unless `TEST_DATABASE_URL` is explicitly provided, preventing accidental writes to a normal development database.
 
 ## Current limitations
 
 - The schema contains only Fleet, Agent, DeliveryRequest, and Assignment foundations.
-- Assignment creation and dispatch behavior are intentionally not implemented.
-- No geographic fields or PostGIS integration are implemented.
+- Dispatch uses straight-line distance and does not provide road routing or travel-time estimation.
+- Idempotency records are retained indefinitely in this phase; retention policies are not implemented.
+- PostGIS, Redis GEO, GPS ingestion, Kafka, BullMQ, automatic reassignment, and frontend workflows are not implemented.
+- No PostGIS integration is implemented.
 - No authentication, authorization, observability, background workers, or real-time transport is implemented.
 - The readiness endpoint checks PostgreSQL connectivity only; it does not validate application-level data or future infrastructure.
