@@ -33,7 +33,7 @@ export async function proxy(request: NextRequest) {
     return access.every(Boolean) ? NextResponse.next() : denied(403);
   }
   let fleetId: string | undefined;
-  if(resource==="overview")fleetId=request.nextUrl.searchParams.get("fleetId") ?? undefined;
+  if(resource==="overview" || resource==="insights")fleetId=request.nextUrl.searchParams.get("fleetId") ?? undefined;
   if(resource==="assignments" && id)fleetId=(await db.assignment.findUnique({where:{id},select:{request:{select:{fleetId:true}}}}))?.request.fleetId;
   if (resource === "fleets" && id) fleetId = id;
   if (resource === "agents" || resource === "requests") {

@@ -75,6 +75,24 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     await expect(metrics.getByText("33.3%")).toBeVisible();
     await expect(metrics.locator("dl > div").filter({hasText:"Failed rider attempts"}).locator("dd")).toHaveText("1");
     await expect(metrics.locator("dl > div").filter({hasText:"Offline"}).locator("dd")).toHaveText("0");
+    await page.getByRole("button",{name:"AI insights"}).click();
+    await expect(page.getByText(/1 of 10 completed store trips/)).toBeVisible();
+    await db.query(`UPDATE "Fleet" SET "createdAt"=now()-interval '20 minutes' WHERE id=$1`,[fleetId]);
+    await db.query(`INSERT INTO "DeliveryRequest" (id,"fleetId","storeName","pickupLatitude","pickupLongitude","customerLatitude","customerLongitude",status,"createdAt","updatedAt")
+      SELECT $1::text||i,$1,'Sector 16',28.411,77.321,28.412,77.323,
+        (CASE WHEN i=0 THEN 'ASSIGNED' ELSE 'COMPLETED' END)::"DeliveryRequestStatus",
+        now()-i*interval '6 minutes',now() FROM generate_series(0,12) AS i`,[fleetId]);
+    await db.query(`INSERT INTO "Assignment" (id,"requestId","agentId",status,"distanceKm","createdAt","updatedAt")
+      SELECT $1::text||i,$1::text||i,$2,
+        (CASE WHEN i=0 THEN 'ACTIVE' ELSE 'COMPLETED' END)::"AssignmentStatus",0.4,
+        now()-i*interval '6 minutes',now()-i*interval '6 minutes'+interval '4 minutes'
+        FROM generate_series(0,12) AS i`,[fleetId,assignment.agentId]);
+    await page.getByRole("button",{name:"Deliveries",exact:true}).click();
+    await page.getByRole("button",{name:"AI insights"}).click();
+    await expect(page.getByText("On track",{exact:true})).toBeVisible();
+    await expect(page.getByRole("columnheader",{name:"Forecast orders"})).toBeVisible();
+    await page.getByText("How the estimates perform").click();
+    await expect(page.getByText(/Mean absolute error/)).toBeVisible();
     page.once("dialog", dialog=>dialog.dismiss());
     await page.getByRole("button",{name:"Delete fleet"}).click();
     await expect(page.getByLabel("Fleet",{exact:true})).toHaveValue(fleetId);
@@ -104,6 +122,7 @@ test("observer sees assigned fleets and cannot change operational data",async({p
     await page.goto("/");
     await expect(page.getByLabel("Fleet",{exact:true})).toHaveValue(owned);
     await expect(page.getByRole("button",{name:"Create pickup"})).toHaveCount(0);
+    expect((await page.request.get("/api/v1/insights?fleetId="+other)).status()).toBe(403);
     expect((await page.request.get("/api/v1/overview?fleetId="+other)).status()).toBe(403);
     expect((await page.request.post("/api/v1/requests",{data:{fleetId:owned}})).status()).toBe(403);
   }finally{

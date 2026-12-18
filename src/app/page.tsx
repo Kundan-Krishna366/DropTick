@@ -2,7 +2,8 @@
 import dynamic from "next/dynamic";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import {io} from "socket.io-client";
-import {Truck,Activity,MapPinned,Package,Warehouse,Play} from "lucide-react";
+import FleetInsights from "./fleet-insights";
+import {BrainCircuit,Truck,Activity,MapPinned,Package,Warehouse,Play} from "lucide-react";
 import { demoLogin } from "@/lib/auth/demo";
 import ThemeToggle from "./theme-toggle";
 const FleetMap=dynamic(()=>import("./fleet-map"),{ssr:false});
@@ -101,7 +102,7 @@ export default function Home(){
     return stops;
   })];
   return <main className="console dispatch-shell"><aside className="workspace-rail"><h1><Truck/> OpsFleet</h1>
-    <nav className="workspace-nav" aria-label="Workspace sections">{["Live map","Deliveries",...(account?.role!=="observer"?["Fleet setup"]:[]),...(account?.role==="admin"?["Simulation"]:[])].map(section=><button key={section} aria-pressed={view===section} onClick={()=>{setMessage("");setView(section);}}>{section==="Live map"?<MapPinned/>:section==="Deliveries"?<Package/>:section==="Fleet setup"?<Warehouse/>:<Play/>}{section}</button>)}</nav><div className="rail-footer"><span><Activity size={15}/> {online?"Live stream":"Polling"}</span><ThemeToggle/></div></aside><div className="workspace-body">
+    <nav className="workspace-nav" aria-label="Workspace sections">{["Live map","Deliveries","AI insights",...(account?.role!=="observer"?["Fleet setup"]:[]),...(account?.role==="admin"?["Simulation"]:[])].map(section=><button key={section} aria-pressed={view===section} onClick={()=>{setMessage("");setView(section);}}>{section==="Live map"?<MapPinned/>:section==="Deliveries"?<Package/>:section==="AI insights"?<BrainCircuit/>:section==="Fleet setup"?<Warehouse/>:<Play/>}{section}</button>)}</nav><div className="rail-footer"><span><Activity size={15}/> {online?"Live stream":"Polling"}</span><ThemeToggle/></div></aside><div className="workspace-body">
     <div className="fleet-toolbar"><h2>{view==="Live map"?"Fleet operations":view}</h2><select aria-label="Fleet" value={fleet} onChange={e=>setFleet(e.target.value)}>{account?.role==="admin"&&<option value="">All fleets</option>}{[false,true].map(simulated=>{
       const choices=account?.fleets.filter(f=>f.simulated===simulated);
       return choices?.length?<optgroup key={String(simulated)} label={simulated?"Simulation fleets":"Manual fleets"}>{choices.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</optgroup>:null;
@@ -130,6 +131,7 @@ export default function Home(){
       </div>
     </details></>}
     <p role="status">{message}</p>
+    {view==="AI insights" && <FleetInsights key={fleet} fleetId={fleet}/>}
     {view==="Deliveries" && <section className="order-board">
       <div className="order-tools"><h3>Order queue</h3><select aria-label="Filter orders by stage" value={stage} onChange={e=>setStage(e.target.value)}><option value="">All stages</option>{Object.entries(stages).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></div>
       <div className="order-scroll"><table><thead><tr>{["Order","Store","Stage","Rider","Next action"].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>

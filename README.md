@@ -22,6 +22,16 @@ Enter customer coordinates in Fleet setup to place an order. OpsFleet selects th
 
 The model follows Blinkit’s public description of local store picking, packing and rider handoff. OpsFleet uses its own dispatch scoring and simulated travel. [Blinkit FAQ](https://blinkit.com/faq)
 
+## AI insights
+
+Select one fleet and open **AI insights**. The dashboard refreshes every 15 seconds using `GET /api/v1/insights?fleetId=...`. All calculations run locally and leave dispatch decisions unchanged.
+
+- **Delivery watch** starts after 10 eligible completed store trips. It compares warehouse identity and straight-line pickup and drop distances to find seven nearest neighbors. Remaining time averages only trips that lasted longer than the current assignment has already run. Alerts use a 10-minute demo target measured from order placement.
+- **Warehouse demand** forecasts the next five minutes using exponential smoothing over the latest 5–15 full minutes of order arrivals. Each new minute receives 35% weight. Idle and paused minutes can lower the forecast.
+- **Model evaluation** compares mean absolute error at assignment against a fleet-average estimate for up to 50 recent trips. Each prediction uses only trips completed before that assignment began.
+
+The report considers up to 500 recent completed and 500 active store assignments with distance and destination data. Times use the wall clock, so pauses or manual completions can distort estimates. These are simulation estimates without live traffic data.
+
 ## Operational APIs
 
 All paths below start with `/api/v1`. The liveness, database readiness and login routes are public. Login sets an eight-hour HTTP-only same-site session cookie. Session tokens are hashed at rest and passwords use salted scrypt. FleetAccess records associate managers and observers with specific fleets. Observers can read, managers can also write within their granted scope, and administrators can create fleets and run simulations.

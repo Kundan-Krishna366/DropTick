@@ -244,3 +244,10 @@ body { background:var(--canvas); }
 .metric-details dt {color:var(--muted);}
 .metric-details dd {font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .metric-details dl>div:first-child dd {color:var(--accent);}
+
+.insights p,.insights .order-tools span {color:var(--muted);font-size:14px;line-height:1.6;}
+.insights .order-board>p {padding:0 16px 14px;}
+.insights .order-tools {flex-wrap:wrap;}
+.watch-status,.insights td b {color:var(--accent);}
+.watch-status[data-alert=true] {color:#ffa55e;}
+:root[data-theme="light"] .watch-status[data-alert=true] {color:#994300;}
