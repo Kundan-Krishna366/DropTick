@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { dispatchRequest, getDispatch } from "@/modules/dispatch/dispatch.service";
 
@@ -26,7 +26,7 @@ integration("dispatch engine", () => {
     fleetIds.push(fleet.id);
     const agents = await prisma.agent.createManyAndReturn({
       data: [
-        { name: "Nearest", email: `nearest-${suffix}@example.com`, fleetId: fleet.id, status: "AVAILABLE", currentLatitude: 0, currentLongitude: 0.1 },
+        { name: "Nearest", email: `nearest-${suffix}@example.com`, fleetId: fleet.id, status: "AVAILABLE", currentLatitude: 0, currentLongitude: 0.01 },
         { name: "Farther", email: `farther-${suffix}@example.com`, fleetId: fleet.id, status: "AVAILABLE", currentLatitude: 0, currentLongitude: 1 },
         { name: "No Coordinates", email: `no-coordinates-${suffix}@example.com`, fleetId: fleet.id, status: "AVAILABLE" },
         { name: "Offline", email: `offline-${suffix}@example.com`, fleetId: fleet.id, status: "OFFLINE", currentLatitude: 0, currentLongitude: 0.01 },
@@ -49,6 +49,35 @@ integration("dispatch engine", () => {
     expect((await prisma.deliveryRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe("ASSIGNED");
     expect((await prisma.assignment.count({ where: { requestId: request.id, status: "ACTIVE" } }))).toBe(1);
     expect((await getDispatch(request.id)).activeAssignment?.id).toBe(first.assignmentId);
+  });
+
+  it("expands a bounded search when the initial radius has no eligible agents", async () => {
+    const {fleet,agents}=await createFleetWithAgents();
+    const request=await prisma.deliveryRequest.create({data:{fleetId:fleet.id,pickupLatitude:0,pickupLongitude:0}});
+    vi.stubEnv("DISPATCH_RADIUS_KM","0.2");
+    vi.stubEnv("DISPATCH_MAX_RADIUS_KM","1");
+    try {
+      await expect(dispatchRequest({requestId:request.id},"bounded-radius")).rejects.toMatchObject({code:"NO_ELIGIBLE_AGENT"});
+      vi.stubEnv("DISPATCH_MAX_RADIUS_KM","2");
+      const result=await dispatchRequest({requestId:request.id},"expanded-radius");
+      expect(result.agentId).toBe(agents.find(agent=>agent.name==="Nearest")?.id);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("returns 404 for an unknown request", async () => {
+    await expect(dispatchRequest({ requestId: "missing-request" }, "missing-request-key"))
+      .rejects.toMatchObject({ code: "REQUEST_NOT_FOUND", statusCode: 404 });
+  });
+
+  it("serializes simultaneous retries for the same request and key", async () => {
+    const { fleet } = await createFleetWithAgents();
+    const request = await prisma.deliveryRequest.create({ data: { fleetId: fleet.id, pickupLatitude: 0, pickupLongitude: 0 } });
+    const results = await Promise.all(Array.from({ length: 4 }, () =>
+      dispatchRequest({ requestId: request.id }, request.id)));
+    expect(new Set(results.map(result => result.assignmentId)).size).toBe(1);
+    expect(await prisma.assignment.count({ where: { requestId: request.id } })).toBe(1);
   });
 
   it("rejects reuse of an idempotency key for another request", async () => {

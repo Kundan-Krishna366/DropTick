@@ -1,0 +1,114 @@
+import {expect,test} from "@playwright/test";
+import {randomBytes,randomUUID,scryptSync} from "node:crypto";
+import pg from "pg";
+
+test("operator signs in, creates a fleet, dispatches and completes a delivery",async({page})=>{
+  const target=new URL(process.env.TEST_DATABASE_URL??"");
+  if(target.pathname!=="/opsfleet_test")throw new Error("Select opsfleet_test");
+  const db=new pg.Client({connectionString:target.href});
+  await db.connect();
+  const key=randomUUID(),email=key+"@example.test",password=randomBytes(24).toString("hex"),salt=randomBytes(16).toString("hex");
+  test.setTimeout(60000);
+  let fleetId:string|undefined;
+  try{
+    await db.query('INSERT INTO "Operator" VALUES ($1,$2,$3,$4)',[key,email,salt+"."+scryptSync(password,salt,64).toString("hex"),"admin"]);
+    await page.goto("/");
+    await page.getByPlaceholder("Email",{exact:true}).fill(email);
+    await page.getByPlaceholder("Password").fill(password);
+    await page.getByRole("button",{name:"Sign in"}).click();
+    await expect(page.getByRole("heading",{name:"Fleet operations"})).toBeVisible();
+    await expect(page.getByPlaceholder("Fleet name")).toHaveCount(0);
+    const runsLoaded=page.waitForResponse(response=>response.url().endsWith("/api/v1/simulations") && response.status()===200);
+    await page.getByRole("button",{name:"Simulation",exact:true}).click();
+    await runsLoaded;
+    await expect(page.getByRole("heading",{name:"Simulation runs"})).toBeVisible();
+    await page.getByRole("button",{name:"Fleet setup"}).click();
+    await page.getByPlaceholder("Fleet name").fill(key);
+    await page.getByRole("button",{name:"Create fleet"}).click();
+    await expect(page.getByLabel("Fleet",{exact:true}).locator("option",{hasText:key})).toHaveCount(1);
+    await page.getByLabel("Fleet",{exact:true}).selectOption({label:key});
+    fleetId=await page.getByLabel("Fleet",{exact:true}).inputValue();
+    const post=async(path:string,body:unknown)=>{
+      const response=await page.request.post("/api/v1/"+path,{data:body,headers:{"Idempotency-Key":key}});
+      expect(response.ok(),await response.text()).toBeTruthy();
+      return (await response.json()).data;
+    };
+    await post("agents",{fleetId,name:"Courier",email,currentLatitude:28.398,currentLongitude:77.322});
+    await page.getByRole("button",{name:"Live map",exact:true}).click();
+    await page.getByRole("searchbox",{name:"Search couriers"}).fill("Courier");
+    await page.locator(".roster-list").getByRole("button",{name:/Courier/}).first().click();
+    await expect(page.locator(".courier-detail")).toContainText("Following courier");
+    const panel=page.locator(".courier-detail");
+    const canvas=page.locator(".tracking-canvas");
+    await expect(page.locator(".map-key .map-symbol")).toHaveCount(5);
+    await expect(page.locator(".map-key .leg-line")).toHaveCount(2);
+    const desktopMap=await canvas.boundingBox();
+    const desktopPanel=await panel.boundingBox();
+    expect(desktopPanel!.x).toBeGreaterThanOrEqual(desktopMap!.x+desktopMap!.width-1);
+    await page.setViewportSize({width:390,height:844});
+    await expect.poll(async()=>page.locator(".map-key").evaluate(node=>node.scrollWidth<=node.clientWidth)).toBeTruthy();
+    expect((await panel.boundingBox())!.y).toBeGreaterThan((await canvas.boundingBox())!.y);
+    await page.setViewportSize({width:1280,height:720});
+    const request=await post("requests",{fleetId,deliveryAddress:"Unit 7, Sector 15",customerLatitude:28.396,customerLongitude:77.321});
+    const advance=async(status:string)=>{
+      const response=await page.request.patch("/api/v1/requests/"+request.id+"/status",{data:{status}});
+      expect(response.ok()).toBeTruthy();
+    };
+    await advance("PENDING");
+    const assignment=await post("dispatch",{requestId:request.id});
+    await expect(page.locator(".trip-stops")).toContainText("Heading to warehouse",{timeout:12000});
+    await expect(page.locator(".trip-stops")).toContainText("Unit 7, Sector 15");
+    await advance("IN_PROGRESS");
+    await expect(page.locator(".trip-stops")).toContainText("Delivering now",{timeout:12000});
+    const finished=await page.request.patch("/api/v1/assignments/"+assignment.assignmentId,{data:{status:"COMPLETED"}});
+    expect(finished.ok()).toBeTruthy();
+    await page.getByRole("button",{name:"Deliveries",exact:true}).click();
+    await expect(page.getByRole("row").filter({hasText:request.id.slice(-8)}).getByText("Delivered")).toBeVisible({timeout:15000});
+    await post("requests",{fleetId,pickupLatitude:28.397,pickupLongitude:77.322});
+    await post("requests",{fleetId,pickupLatitude:28.399,pickupLongitude:77.323});
+    await db.query(`INSERT INTO "Assignment" (id,"agentId","requestId",status,"updatedAt")
+      SELECT $1,"agentId","requestId",'FAILED',now() FROM "Assignment" WHERE id=$2`,[randomUUID(),assignment.assignmentId]);
+    await page.getByRole("button",{name:"Live map",exact:true}).click();
+    await page.getByText("Operational metrics",{exact:true}).click();
+    const metrics=page.locator(".metric-details");
+    await expect(metrics.getByText("Delivered · 1 of 3 orders")).toBeVisible({timeout:12000});
+    await expect(metrics.getByText("33.3%")).toBeVisible();
+    await expect(metrics.locator("dl > div").filter({hasText:"Failed rider attempts"}).locator("dd")).toHaveText("1");
+    await expect(metrics.locator("dl > div").filter({hasText:"Offline"}).locator("dd")).toHaveText("0");
+    page.once("dialog", dialog=>dialog.dismiss());
+    await page.getByRole("button",{name:"Delete fleet"}).click();
+    await expect(page.getByLabel("Fleet",{exact:true})).toHaveValue(fleetId);
+    page.once("dialog", dialog=>dialog.accept());
+    await page.getByRole("button",{name:"Delete fleet"}).click();
+    await expect(page.getByLabel("Fleet",{exact:true}).locator("option",{hasText:key})).toHaveCount(0);
+    expect((await db.query('SELECT id FROM "Fleet" WHERE id=$1',[fleetId])).rowCount).toBe(0);
+  }finally{
+    await db.query('DELETE FROM "Fleet" WHERE name=$1',[key]);
+    await db.query('DELETE FROM "Operator" WHERE id=$1',[key]);
+    await db.end();
+  }
+});
+
+test("observer sees assigned fleets and cannot change operational data",async({page})=>{
+  const target=new URL(process.env.TEST_DATABASE_URL??"");
+  if(target.pathname!=="/opsfleet_test")throw new Error("Select opsfleet_test");
+  const db=new pg.Client({connectionString:target.href});
+  await db.connect();
+  const id=randomUUID(),owned=randomUUID(),other=randomUUID(),email=id+"@example.test";
+  const password=randomBytes(24).toString("hex"),salt=randomBytes(16).toString("hex");
+  try{
+    await db.query('INSERT INTO "Operator" VALUES ($1,$2,$3,$4)',[id,email,salt+"."+scryptSync(password,salt,64).toString("hex"),"observer"]);
+    await db.query('INSERT INTO "Fleet" (id,name,"updatedAt") VALUES ($1,$1,now()),($2,$2,now())',[owned,other]);
+    await db.query('INSERT INTO "FleetAccess" VALUES ($1,$2)',[id,owned]);
+    expect((await page.request.post("/api/v1/auth/login",{data:{email,password}})).status()).toBe(200);
+    await page.goto("/");
+    await expect(page.getByLabel("Fleet",{exact:true})).toHaveValue(owned);
+    await expect(page.getByRole("button",{name:"Create pickup"})).toHaveCount(0);
+    expect((await page.request.get("/api/v1/overview?fleetId="+other)).status()).toBe(403);
+    expect((await page.request.post("/api/v1/requests",{data:{fleetId:owned}})).status()).toBe(403);
+  }finally{
+    await db.query('DELETE FROM "Fleet" WHERE id IN ($1,$2)',[owned,other]);
+    await db.query('DELETE FROM "Operator" WHERE id=$1',[id]);
+    await db.end();
+  }
+});

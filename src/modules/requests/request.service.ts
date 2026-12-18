@@ -1,3 +1,4 @@
+import { storeOrder } from "./store-order";
 import { Prisma } from "@/generated/prisma/client";
 import { ApplicationError } from "@/lib/api/application-error";
 import { mapDatabaseError } from "@/lib/api/database-errors";
@@ -9,7 +10,7 @@ export async function createRequest(input: CreateRequestInput) {
   const fleet = await getPrismaClient().fleet.findUnique({ where: { id: input.fleetId }, select: { id: true } });
   if (!fleet) throw new ApplicationError("Fleet not found", "FLEET_NOT_FOUND", 404);
   try {
-    return await getPrismaClient().deliveryRequest.create({ data: { ...input, status: "PENDING" } });
+    return await getPrismaClient().deliveryRequest.create({ data: { ...input, ...(input.customerLatitude!=null && input.customerLongitude!=null ? storeOrder(input.customerLatitude,input.customerLongitude) : {status:"PENDING" as const}) } });
   } catch (error) {
     return mapDatabaseError(error, "fleet");
   }
@@ -42,6 +43,7 @@ export async function getRequest(id: string) {
 }
 
 const allowedStatusTransitions: Record<string, string[]> = {
+  PACKING: ["PENDING","CANCELLED"],
   PENDING: ["PENDING", "ASSIGNING", "CANCELLED"],
   ASSIGNING: ["ASSIGNING", "PENDING", "ASSIGNED", "CANCELLED"],
   ASSIGNED: ["ASSIGNED", "IN_PROGRESS", "CANCELLED"],
@@ -56,7 +58,8 @@ export async function updateRequestStatus(id: string, input: RequestStatusUpdate
     throw new ApplicationError("Delivery request status transition is not allowed", "INVALID_STATUS_TRANSITION", 409);
   }
 
-  const updated = await getPrismaClient().deliveryRequest.updateMany({ where: { id, status: request.status }, data: { status: input.status } });
+  const updated = await getPrismaClient().deliveryRequest.updateMany({ where: { id, status: request.status,
+    ...(["COMPLETED","CANCELLED"].includes(input.status) && {assignments:{none:{status:"ACTIVE"}}}) }, data: { status: input.status } });
   if (updated.count !== 1) throw new ApplicationError("Delivery request status changed concurrently", "RESOURCE_CONFLICT", 409);
   return getRequest(id);
 }

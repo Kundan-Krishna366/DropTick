@@ -1,179 +1,196 @@
 # OpsFleet
 
-OpsFleet is an open-source, simulation-first real-time fleet dispatch and optimization platform. It is intended to help teams model fleet operations, evaluate dispatch decisions, and incrementally introduce optimization capabilities on top of a reliable API foundation.
+OpsFleet is a local fleet dispatch simulator. Operators can create fleets, register couriers, submit pickups and follow assignments on a map. PostgreSQL owns delivery state. Redis holds recent positions, and separate processes handle scheduled jobs and event delivery.
 
-## Current phase
+## Local setup
 
-Phase 4 — Intelligent Dispatch Engine is complete. The project now provides deterministic, database-backed candidate ranking, transactional assignment, active-assignment constraints, and persistent dispatch idempotency.
+Use Node 24, npm, Docker and Docker Compose. From the repository root run:
 
-## Technology stack
-
-- Next.js App Router
-- TypeScript and Node.js
-- Zod runtime validation
-- Prisma ORM 7.10.1 with `prisma-client` generator
-- PostgreSQL through `@prisma/adapter-pg` and `pg`
-- Vitest
-
-Not configured yet:
-
-- PostGIS
-- Redis
-- Kafka
-- Background job processing
-- Real-time dispatch and optimization workflows
-
-## Prerequisites
-
-- Node.js 20 or newer
-- npm
-- Docker and Docker Compose
-
-## Installation and environment
-
-Install dependencies and create a local environment file:
-
-```bash
-npm install
+```sh
 cp .env.example .env
+docker compose --profile full up -d --build
+docker compose exec app npm run seed:operator -- --demo
 ```
 
-The example uses PostgreSQL on `127.0.0.1:5433` so it does not conflict with another local PostgreSQL service on port 5432. `.env` is ignored by Git and must not contain committed secrets.
+Open http://localhost:3000 and select **Sign in**. The local demo uses **go@demo.io** and **Ride42** for all dashboard views. For host development, create the same account with `npm run seed:operator -- --demo` after applying migrations. The containers publish local ports 3000 (app), 3001 (gateway), 5433 (PostGIS), 6380 (Redis) and 9092 (Kafka). Set matching local database credentials in the environment file before initializing a new volume. Existing volumes retain their original password.
 
-## Local PostgreSQL
+For host development use `docker compose up -d postgres redis`, `npm ci`, `npm run prisma:generate`, `npx prisma migrate deploy`, then `npm run dev`. For event streaming start `docker compose --profile full up -d kafka` and run `npm run worker`, `npm run events` and `npm run gateway` in separate terminals. Stop Compose with `docker compose --profile full down`. Named volumes persist.
 
-Start the local database:
+## Neighborhood order workflow
 
-```bash
-npm run db:up
-npm run db:status
+Enter customer coordinates in Fleet setup to place an order. OpsFleet selects the nearest of its three demo stores within a 2 km service area. In Deliveries, mark the order packed to release it for automatic dispatch. A rider confirms pickup, travels to the stored customer location and completes delivery. Orders can be cancelled during packing. In a simulation the worker advances packing at the next tick and performs rider handoff and delivery. Existing pickup-only API clients retain their original workflow.
+
+The model follows Blinkit’s public description of local store picking, packing and rider handoff. OpsFleet uses its own dispatch scoring and simulated travel. [Blinkit FAQ](https://blinkit.com/faq)
+
+## Operational APIs
+
+All paths below start with `/api/v1`. The liveness, database readiness and login routes are public. Login sets an eight-hour HTTP-only same-site session cookie. Session tokens are hashed at rest and passwords use salted scrypt. FleetAccess records associate managers and observers with specific fleets. Observers can read, managers can also write within their granted scope, and administrators can create fleets and run simulations.
+
+| Resource | Operations |
+|---|---|
+| auth/login, auth/me | POST credentials to log in. GET the current role and accessible fleets from auth/me. |
+| fleets, agents, requests | POST create, GET list or GET by ID |
+| agents/:id | PATCH profile or coordinate pair |
+| agents/:id/status, requests/:id/status | PATCH status |
+| dispatch | POST requestId with Idempotency-Key |
+| dispatch/:requestId | GET assignment history |
+| assignments/:id | PATCH status COMPLETED, FAILED or CANCELLED |
+| locations, locations/batch | POST agentId, longitude, latitude and ISO timestamp, or an updates array |
+| simulations | POST name and configuration, GET runs, PATCH id and action |
+| overview, metrics | GET dashboard snapshot or Prometheus text |
+| health, health/ready | GET process liveness or PostgreSQL connectivity |
+
+## Architecture and learning guide
+
+```mermaid
+flowchart LR
+  Browser --> Next
+  Next --> PostgreSQL
+  Next --> Redis
+  Redis --> Worker
+  Worker --> PostgreSQL
+  PostgreSQL --> OutboxPublisher --> Kafka --> Gateway --> Browser
 ```
 
-The Compose service uses a persistent named volume and includes a PostgreSQL health check. Stop it with:
+1. **Phases 0–2.** Next route handlers parse input with Zod. Services use a lazy Prisma client. Versioned migrations live in `prisma/migrations`.
+2. **Phases 3–4.** A fleet owns agents and delivery requests. Assignments reference both. A row lock serializes dispatch per request, a unique key identifies retries, and two partial unique indexes enforce one active assignment per agent and request.
+3. **Phase 5.** Generated geography columns derive longitude/latitude points for existing and new rows. GiST indexes support radius searches with ST_DWithin. ST_Distance ranks candidates in kilometres. Neighborhood dispatch starts at 1.5 km and expands to 3 km by default. Weighted ranking balances pickup distance, location freshness and recent assignments. New simulations use three Faridabad store locations and nearby customer stops snapped to the street network. Set DISPATCH_MAX_RADIUS_KM above the initial radius to double the search distance on empty results up to that ceiling. Agent ID breaks ties. Weighted mode (DISPATCH_STRATEGY=weighted) adds configurable penalties for location age in minutes and assignments in the previous hour. Dispatch scores use straight-line distances. Simulated travel uses street distance.
+4. **Phase 6.** A Lua operation atomically records coordinates, heartbeat and timestamp in a fleet-specific Redis namespace. Older packets are rejected. The worker removes stale GEO entries and periodically snapshots coordinates into PostgreSQL.
+5. **Phase 7.** BullMQ queue `operations` schedules sweeps, simulation ticks and dispatch jobs. Dispatch retries use exponential backoff and stop after five attempts. A failed assignment returns the request to PENDING and marks the agent offline. Completion releases the agent.
+6. **Phases 8–9.** Database triggers insert event rows within the originating transaction. The publisher sends them to Kafka keyed by entity, then marks the rows published. A crash between these steps can redeliver an event. Topics are `opsfleet.agent.v1`, `opsfleet.request.v1`, `opsfleet.assignment.v1`, `opsfleet.dispatch.v1` and `opsfleet.simulation.v1`. The gateway validates events and authenticated room subscriptions. The dashboard refreshes its REST snapshot on an operation event or polling interval.
+7. **Phase 10.** Simulations own dedicated fleets. A seed drives movement, failures and skipped heartbeats. Configure agents, intervalMs, speedKmh, requestsPerMinute, completionSeconds, failureProbability and disconnectProbability. Reset deletes the selected simulation fleet and its dependent database records.
+8. **Phases 11–12.** The Next dashboard uses Leaflet and OpenStreetMap tiles and Lucide. Operational metrics use a single database snapshot for the selected fleet. The delivered percentage includes all orders in the denominator, including open and cancelled orders. Failed rider attempts are counted separately. The map snapshot contains up to 500 agents and the latest 100 requests. See `e2e/` for browser verification, `processes/` for the three daemons and `scripts/` for local tools.
 
-```bash
-npm run db:down
+### Business records
+
+```mermaid
+erDiagram
+  Fleet ||--o{ Agent : owns
+  Fleet ||--o{ DeliveryRequest : receives
+  DeliveryRequest ||--o{ Assignment : tracks
+  Agent ||--o{ Assignment : fulfills
+  DeliveryRequest ||--o{ DispatchIdempotency : records
+  Operator ||--o{ FleetAccess : holds
+  Fleet ||--o{ FleetAccess : grants
+  Operator ||--o{ OperatorSession : opens
 ```
 
-View database logs with `npm run db:logs`.
+### Dispatch transaction
 
-## Prisma workflow
-
-Generate the typed client after schema changes:
-
-```bash
-npm run prisma:generate
+```mermaid
+flowchart LR
+  APIorWorker --> LockRequest --> FindCandidate{Eligible agent?}
+  FindCandidate -->|Yes| LockAgent --> CreateAssignment --> Commit
+  FindCandidate -->|No| StoreConflict --> Commit
 ```
 
-Create and apply a development migration:
+### Location updates
 
-```bash
-npm run prisma:migrate -- --name describe_the_change
+```mermaid
+flowchart LR
+  APIorSimulator --> Lua{Newer timestamp?}
+  Lua -->|Yes| RedisGEO --> PubSub --> Gateway --> FleetRoom
+  Lua -->|No| Ignore
+  RedisGEO --> Sweep --> PostgresSnapshot
+  PostgresSnapshot -->|Fresh snapshot after cache loss| RedisGEO
 ```
 
-The initial migration is stored in `prisma/migrations`. Check migration state with:
+### Assignment outcomes
 
-```bash
-npx prisma migrate status
+```mermaid
+stateDiagram-v2
+  [*] --> ACTIVE
+  ACTIVE --> COMPLETED
+  ACTIVE --> CANCELLED
+  ACTIVE --> FAILED
 ```
 
-Open Prisma Studio with:
+Each retry creates a separate assignment, preserving earlier outcomes.
 
-```bash
-npm run prisma:studio
+### Event publication
+
+```mermaid
+sequenceDiagram
+  participant DB as PostgreSQL
+  participant P as Publisher
+  participant K as Kafka
+  participant G as Gateway
+  DB->>DB: Commit record and outbox row together
+  P->>DB: Read unpublished rows
+  P->>K: Publish event keyed by entity ID
+  K-->>P: Acknowledge
+  P->>DB: Mark published
+  K->>G: Deliver to consumer group
+  G->>G: Broadcast to authorized fleet room
 ```
 
-The Prisma Client is generated under `src/generated/prisma` and is ignored because it is derived from `prisma/schema.prisma`.
+### Failure and reassignment
 
-## Development
-
-Start the application:
-
-```bash
-npm run dev
+```mermaid
+flowchart LR
+  ExpiredHeartbeat --> FailAssignment
+  OperatorOrSimulator --> FailAssignment
+  FailAssignment --> OfflineAgent
+  FailAssignment --> PendingRequest --> Sweep --> DispatchJob --> Replacement
 ```
 
-## API endpoints
+### Simulation
 
-`GET /api/v1/health` is a liveness check. It does not check external services.
-
-`GET /api/v1/health/ready` performs `SELECT 1` through Prisma and reports readiness only when PostgreSQL connectivity succeeds. Database errors return the standardized generic internal error response without connection details.
-
-`POST /api/v1/examples/validate` remains a non-persistent validation architecture demonstration.
-
-Fleet management:
-
-- `POST /api/v1/fleets`
-- `GET /api/v1/fleets?page=1&limit=20&search=urban`
-- `GET /api/v1/fleets/:id`
-
-Agent management:
-
-- `POST /api/v1/agents`
-- `GET /api/v1/agents?page=1&limit=20&fleetId=:fleetId&status=AVAILABLE&search=name`
-- `GET /api/v1/agents/:id`
-- `PATCH /api/v1/agents/:id` for name and email only
-- `PATCH /api/v1/agents/:id/status` for guarded status changes
-
-Delivery request management:
-
-- `POST /api/v1/requests`
-- `GET /api/v1/requests?page=1&limit=20&fleetId=:fleetId&status=PENDING`
-- `GET /api/v1/requests/:id`
-- `PATCH /api/v1/requests/:id/status` for guarded status changes
-
-Collection responses include `page`, `limit`, `total`, and `totalPages` pagination metadata. Fleet details include agent and delivery-request counts; request details include assignment history when present.
-
-Agent status transitions are restricted to `AVAILABLE`, `BUSY`, and `OFFLINE`, with no dispatch behavior implemented. Delivery request transitions are:
-
-```text
-PENDING -> ASSIGNING | CANCELLED
-ASSIGNING -> PENDING | ASSIGNED | CANCELLED
-ASSIGNED -> IN_PROGRESS | CANCELLED
-IN_PROGRESS -> COMPLETED
+```mermaid
+flowchart LR
+  Administrator --> CreateRun --> DedicatedFleet
+  Scheduler --> ClaimDueRun --> AdvanceTick
+  AdvanceTick --> RedisLocations
+  AdvanceTick --> CreateRequests
+  AdvanceTick --> AssignmentOutcomes
 ```
 
-Completed and cancelled requests are terminal states.
+## Verification
 
-Dispatch:
+Use an isolated database named opsfleet_test. Create it once with `docker compose exec postgres createdb -U opsfleet opsfleet_test`. Set TEST_DATABASE_URL with that database's credentials and TEST_REDIS_URL=redis://localhost:6380/15.
 
-- `POST /api/v1/dispatch`
-- `GET /api/v1/dispatch/:requestId`
-
-Dispatch requests require an `Idempotency-Key` header and a body containing only a delivery `requestId`. The server selects the nearest eligible agent in the same fleet using Haversine straight-line distance. Candidates must be `AVAILABLE`, have both current coordinates, and have no `ACTIVE` assignment. Agents are ranked by ascending distance with agent ID as the deterministic tie-breaker.
-
-Successful dispatch returns HTTP 201 with the request ID, assignment ID, selected agent ID, distance in kilometres, active assignment status, and `DISPATCHED` result. Reusing a completed key returns the original result; using a key for another request returns HTTP 409. If no eligible agent exists, the request remains `PENDING` and the operation returns `NO_ELIGIBLE_AGENT` with HTTP 409.
-
-Dispatch locks the request and selected agent inside one PostgreSQL transaction, rechecks availability and active assignments, creates the assignment, marks the agent `BUSY`, marks the request `ASSIGNED`, and persists the idempotency outcome. Partial unique indexes prevent more than one `ACTIVE` assignment per agent or delivery request while preserving historical assignments.
-
-The Haversine calculation uses Earth’s mean radius of approximately 6371 km. It measures straight-line distance, not road distance, route duration, traffic, or live GPS state. Coordinates are nullable for legacy records and are required for dispatch ranking.
-
-## Testing
-
-Run lint and unit/endpoint tests:
-
-```bash
+```sh
+DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
 npm run lint
+npx tsc --noEmit
 npm test
+npm run test:integration
+npm run test:live
+npm run build -- --webpack
+npx playwright install chromium
+npx playwright test
+npm run bench:spatial
+npm run bench:locations
 ```
 
-Integration tests require an explicitly selected test database. For the included Compose database, create an isolated database and apply migrations before running them:
+The live test requires a dedicated local Kafka broker and the test database and Redis URLs above. It launches worker, publisher and gateway processes, uses port 3091, and exercises socket subscription, snapshot restoration, location delivery, automatic dispatch, failure, reassignment and completion.
 
-```bash
-docker compose exec -T postgres createdb -U opsfleet opsfleet_test
-TEST_DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_test?schema=public" \
-DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_test?schema=public" npx prisma migrate deploy
-TEST_DATABASE_URL="postgresql://opsfleet:change-me-locally@localhost:5433/opsfleet_test?schema=public" npm run test:integration
-```
+On Linux with a Ryzen 7 6800HS, 30 timed searches over deterministic positions within a one-degree square and a 5 km radius gave the following milliseconds. Timings include the client round trip and application processing. The benchmark uses temporary tables and rolls back.
 
-The integration suite covers entity creation and retrieval, pagination and filtering, unique agent email, foreign keys, profile updates, assignment history, missing resources, status transitions, candidate selection, no-agent behavior, idempotency, and concurrent dispatch. It skips unless `TEST_DATABASE_URL` is explicitly provided, preventing accidental writes to a normal development database.
+| Agents | Haversine p50 / p95 / p99 | PostGIS p50 / p95 / p99 |
+|---:|---:|---:|
+| 100 | 0.31 / 0.58 / 0.59 | 0.29 / 0.48 / 0.58 |
+| 1,000 | 1.08 / 2.12 / 2.68 | 0.39 / 0.47 / 0.52 |
+| 5,000 | 4.25 / 5.45 / 8.30 | 0.89 / 1.28 / 1.30 |
+| 10,000 | 7.96 / 9.78 / 15.79 | 1.28 / 1.62 / 1.79 |
 
-## Current limitations
+On the same CPU with Node 24.18.0, four concurrent 100-update ingestion batches achieved the following service-layer throughput. Timing includes the PostgreSQL agent lookup, Lua writes and Redis publication. HTTP transport, authentication and websocket delivery are outside this benchmark. All updates were accepted. Redis GEO latency uses 100 timed 5 km searches per fleet.
 
-- The schema contains only Fleet, Agent, DeliveryRequest, and Assignment foundations.
-- Dispatch uses straight-line distance and does not provide road routing or travel-time estimation.
-- Idempotency records are retained indefinitely in this phase; retention policies are not implemented.
-- PostGIS, Redis GEO, GPS ingestion, Kafka, BullMQ, automatic reassignment, and frontend workflows are not implemented.
-- No PostGIS integration is implemented.
-- No authentication, authorization, observability, background workers, or real-time transport is implemented.
-- The readiness endpoint checks PostgreSQL connectivity only; it does not validate application-level data or future infrastructure.
+| Agents | Location updates/s | GEO p50 / p95 / p99 (ms) |
+|---:|---:|---:|
+| 100 | 7,401 | 0.105 / 0.137 / 0.152 |
+| 1,000 | 24,206 | 0.108 / 0.139 / 0.162 |
+| 5,000 | 39,308 | 0.107 / 0.125 / 0.146 |
+| 10,000 | 42,525 | 0.154 / 0.255 / 0.418 |
+
+If the map has no tiles, check network access to the configured tile provider. If readiness fails, inspect `docker compose ps`, database credentials and migration status. If jobs stall, inspect worker logs and Redis availability.
+
+## Delivery status
+
+The browser workflow covers sign-in, fleet creation, registration, dispatch and completion. The broader acceptance suite, full-system throughput benchmarks, comprehensive fleet-scoped UI, expiry recovery, event replay deduplication, large-scale simulation recovery and production security review remain outstanding.
+
+### Street routing
+
+The Faridabad simulator uses A* over a local directed graph for both pickup and drop-off. Each tick uses the configured speed and elapsed simulation interval. The map follows the intervening street vertices and highlights the remaining path. Addresses use nearby road access points. Turn restrictions, live closures and traffic are outside this simulation.
+
+The street database in `src/modules/simulation/faridabad.json` is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), retrieved via Overpass on 18 December 2026, and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). It includes connected road geometry and one-way links in the local delivery area.

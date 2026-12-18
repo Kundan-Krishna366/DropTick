@@ -1,0 +1,9 @@
+.git
+.next
+node_modules
+.env*
+.aws
+.codex
+.agents
+*.tsbuildinfo
+cyber.java

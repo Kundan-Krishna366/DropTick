@@ -58,7 +58,8 @@ export async function updateAgentStatus(id: string, input: AgentStatusUpdateInpu
     throw new ApplicationError("Agent status transition is not allowed", "INVALID_STATUS_TRANSITION", 409);
   }
 
-  const updated = await getPrismaClient().agent.updateMany({ where: { id, status: agent.status }, data: { status: input.status } });
+  const updated = await getPrismaClient().agent.updateMany({ where: { id, status: agent.status,
+    ...(input.status !== "BUSY" && {assignments:{none:{status:"ACTIVE"}}}) }, data: { status: input.status } });
   if (updated.count !== 1) throw new ApplicationError("Agent status changed concurrently", "RESOURCE_CONFLICT", 409);
   return getAgent(id);
 }
