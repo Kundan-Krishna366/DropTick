@@ -1,5 +1,6 @@
 "use client";
 
+import { BrainCircuit, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { planCoverage, type Transfer, type Zone } from "@/modules/insights/planner";
 import { minimumExamples, targetMinutes, type Insights } from "@/modules/insights/model";
@@ -52,7 +53,7 @@ export default function FleetInsights({fleetId}:{fleetId:string}) {
     <p>Updated {new Date(report.asOf).toLocaleTimeString()} · {activeCount} active store trips · {samples} completed trips used{state && " · Simulation "+state}</p>
     <section className="order-board staffing" aria-label="Rider staffing planner">
       <div className="order-tools">
-        <div><h3>Rider staffing planner</h3><span>Next 5 minutes · {surge ? "What-if scenario" : "Live forecast"}</span></div>
+        <div><h3><BrainCircuit/>Rider staffing planner</h3><span>Next 5 minutes · {surge ? "What-if scenario" : "Live forecast"}</span></div>
         <div className="scenario-controls">
           <select aria-label="Surge warehouse" value={focus} onChange={event=>setFocus(event.target.value)}>
             <option value="">All warehouses</option>
@@ -64,7 +65,7 @@ export default function FleetInsights({fleetId}:{fleetId:string}) {
           </select>
         </div>
       </div>
-      <div className="plan-summary" aria-live="polite">
+      <div className="plan-summary" data-short={plan.remaining>0} aria-live="polite">
         <strong>{plan.shortage ? "Rider shortfall · "+plan.shortage+" before moves, "+plan.remaining+" after" : "Local riders cover projected orders"}</strong>
         {plan.moves.map(move=><div key={move.from+move.to}>Move {move.riders} {move.riders===1?"rider":"riders"} from {move.from} to {move.to} · {move.minutes} min by road</div>)}
         {plan.remaining>0 && <div>Request extra coverage at {plan.rows.filter(row=>row.after<0).map(row=>row.store+" ("+(-row.after)+")").join(", ")}.</div>}
@@ -73,9 +74,9 @@ export default function FleetInsights({fleetId}:{fleetId:string}) {
       <div className="order-scroll"><table>
         <thead><tr><th>Warehouse</th><th>Available</th><th>Awaiting rider</th><th>{minutes<5?"Since launch":"Last 5 min"}</th><th>Forecast orders</th>{surge>0&&<th>Scenario orders</th>}<th>After moves</th></tr></thead>
         <tbody>{plan.rows.map(row=><tr key={row.store}>
-          <td>{row.store}</td><td>{row.available}</td><td>{row.waiting}</td><td>{row.recent}</td>
-          <td>{row.expected ?? "Collecting"}</td>{surge>0&&<td>{row.arrivals}</td>}
-          <td><span className="watch-status" data-alert={row.after<0}>{row.after<0 ? -row.after+" short" : row.after+" spare"}</span></td>
+          <td>{row.store}</td><td data-label="Available">{row.available}</td><td data-label="Awaiting rider">{row.waiting}</td><td data-label={minutes<5?"Since launch":"Last 5 min"}>{row.recent}</td>
+          <td data-label="Forecast orders">{row.expected ?? "Collecting"}</td>{surge>0&&<td data-label="Scenario orders">{row.arrivals}</td>}
+          <td data-label="After moves"><span className="watch-status" data-alert={row.after<0}>{row.after<0 ? -row.after+" short" : row.after+" spare"}</span></td>
         </tr>)}</tbody>
       </table></div>
       <details><summary>Why these recommendations?</summary>
@@ -85,7 +86,7 @@ export default function FleetInsights({fleetId}:{fleetId:string}) {
       </details>
     </section>
     <section className="order-board">
-      <div className="order-tools"><h3>Delivery watch</h3><span>{targetMinutes} min target from order placement</span></div>
+      <div className="order-tools"><h3><Timer/>Delivery watch</h3><span>{targetMinutes} min target from order placement</span></div>
       {samples<minimumExamples ? <p>Early estimates use straight-line distance at {speed} km/h · {samples} of {minimumExamples} completed store trips for learned estimates.</p>
         : <p>Estimates use similar completed deliveries.</p>}
       {activeCount>ordered.length && <p>Showing the oldest {ordered.length} of {activeCount} active store trips.</p>}
@@ -93,9 +94,9 @@ export default function FleetInsights({fleetId}:{fleetId:string}) {
         : <div className="order-scroll"><table>
           <thead><tr><th>Order</th><th>Warehouse</th><th>Order age</th><th>Estimated time left</th><th>Status</th></tr></thead>
           <tbody>{ordered.slice(current*pageSize,(current+1)*pageSize).map(row=><tr key={row.id}>
-            <td>#{row.id.slice(-8)}</td><td>{row.store}</td><td>{row.age.toFixed(1)} min</td>
-            <td>{row.eta===null?speed===0 && samples<minimumExamples?"No movement":"Estimate exceeded":row.eta<1?"Under 1 min":row.eta.toFixed(1)+" min"}</td>
-            <td><span className="watch-status" data-alert={row.classification!=="On track"}>{row.classification}</span></td>
+            <td>#{row.id.slice(-8)}</td><td data-label="Warehouse">{row.store}</td><td data-label="Order age">{row.age.toFixed(1)} min</td>
+            <td data-label="Estimated time left">{row.eta===null?speed===0 && samples<minimumExamples?"No movement":"Estimate exceeded":row.eta<1?"Under 1 min":row.eta.toFixed(1)+" min"}</td>
+            <td data-label="Status"><span className="watch-status" data-alert={row.classification!=="On track"}>{row.classification}</span></td>
           </tr>)}</tbody>
         </table></div>}
       {pages>1 && <div className="order-tools">

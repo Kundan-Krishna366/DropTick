@@ -1,4 +1,5 @@
 "use client";
+import { Search, X, Layers, LocateFixed, Warehouse } from "lucide-react";
 import {useEffect,useRef,useState,useMemo} from "react";
 import { closestNode, links, mainRoads, metres, nodes, roadPath, type Coordinate } from "@/modules/simulation/roads";
 import L from "leaflet";
@@ -73,6 +74,7 @@ export default function FleetMap({pins,assignments}:{pins:Pin[];assignments:{age
       if(pin.id===tracked || pin===warehouse || pin===home){singles.push(pin);continue;}
       if(!bounds.contains([pin.lat,pin.lng]))continue;
       if(!rider){
+        if(large && pin.status==="CUSTOMER")continue;
         const key=pin.lat+","+pin.lng;
         if(!stops.has(key) && (!tracked || !large))singles.push(pin);
         stops.add(key);
@@ -195,22 +197,22 @@ export default function FleetMap({pins,assignments}:{pins:Pin[];assignments:{age
   },[pins,assignments,tracked,warehouse,home,viewport,couriers,byId]);
   return <figure className="dispatch-board">
     <aside className="roster"><h3>Couriers <small>{couriers.length}</small></h3>
-      <input type="search" aria-label="Search couriers" placeholder="Search couriers" value={query} onChange={event=>{setQuery(event.target.value);setLimit(50);}}/>
+      <label className="search-field"><Search size={15}/><input type="search" aria-label="Search couriers" placeholder="Search couriers" value={query} onChange={event=>{setQuery(event.target.value);setLimit(50);}}/></label>
       <div className="roster-list">{visible.slice(0,limit).map(pin=><button key={pin.id} aria-pressed={tracked===pin.id} onClick={()=>setTracked(pin.id)}>
         <b>{pin.name}</b><span className={"state state-"+pin.status}>{pin.status.toLowerCase()}</span>
       </button>)}{visible.length>limit&&<button onClick={()=>setLimit(limit+50)}>Show more couriers</button>}{!visible.length&&<p>{query?"No matching couriers.":"No courier positions yet."}</p>}</div>
     </aside>
     <div className={streets?"tracking-canvas street-mode":"tracking-canvas"}><div ref={container} className="dispatch-map" aria-label="Live fleet map"/>
-      <div className="map-tools"><button aria-pressed={streets} onClick={()=>setStreets(!streets)}>{streets?"Standard map":"Street map"}</button><button onClick={()=>{setTracked("");map.current?.setView([28.405,77.326],15);}}>Stores</button>
-      <button disabled={!pins.length} onClick={()=>{setTracked("");map.current?.fitBounds(L.latLngBounds(pins.map(p=>[p.lat,p.lng])),{padding:[25,25],maxZoom:14});}}>Fit fleet</button></div>
+      <div className="map-tools"><button aria-pressed={streets} onClick={()=>setStreets(!streets)}><Layers size={14}/>{streets?"Standard map":"Street map"}</button><button onClick={()=>{setTracked("");map.current?.setView([28.405,77.326],15);}}><Warehouse size={14}/>Stores</button>
+      <button disabled={!pins.length} onClick={()=>{setTracked("");map.current?.fitBounds(L.latLngBounds(pins.map(p=>[p.lat,p.lng])),{padding:[25,25],maxZoom:14});}}><LocateFixed size={14}/>Fit fleet</button></div>
       <div className="map-key" aria-label="Map legend">
-        {couriers.length>150&&<span>Numbers group riders · Zoom in or select a courier for routes</span>}
+        {couriers.length>150&&<span>Select a rider for route and customer</span>}
         {legend.map(([kind,label])=><span key={kind}><i aria-hidden="true" className={"map-symbol symbol-"+kind}/>{label}</span>)}
         <span><i className="leg-line" aria-hidden="true"/>To warehouse</span>
         <span><i className="leg-line customer-leg" aria-hidden="true"/>To customer</span>
       </div>
     </div>
-      {selected&&<aside className="courier-detail"><button aria-label="Stop following courier" onClick={()=>setTracked("")}>×</button>
+      {selected&&<aside className="courier-detail"><button aria-label="Stop following courier" onClick={()=>setTracked("")}><X size={16}/></button>
         <small>Following courier</small><h3>{selected.name}</h3><dl><dt>Status</dt><dd>{selected.status.toLowerCase()}</dd><dt>Latitude</dt><dd>{selected.lat.toFixed(5)}°</dd><dt>Longitude</dt><dd>{selected.lng.toFixed(5)}°</dd></dl>
         {warehouse?<ol className="trip-stops"><li><b>{warehouse.status==="IN_PROGRESS"?"Collected":"Heading to warehouse"}</b><small>{warehouse.name}</small></li><li><b>{warehouse.status==="IN_PROGRESS"?"Delivering now":"Next · Delivery"}</b><small>{home?.name??"Customer location unavailable"}</small></li></ol>:<span>No active pickup</span>}</aside>}
     <section className="trip-dock"><h3>Active trips <small>{active.length}</small></h3>
