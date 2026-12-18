@@ -8,7 +8,7 @@ import { createRequest, getRequest, listRequests, updateRequestStatus } from "@/
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const integration = testDatabaseUrl ? describe : describe.skip;
 
-integration("Phase 3 management modules", () => {
+integration("Fleet management", () => {
   let prisma: ReturnType<typeof getPrismaClient>;
   let fleetId: string;
   let agentId: string;
@@ -27,10 +27,10 @@ integration("Phase 3 management modules", () => {
 
   it("creates, retrieves, searches, and paginates fleets", async () => {
     const suffix = Date.now().toString();
-    const fleet = await createFleet({ name: `Phase 3 Fleet ${suffix}` });
+    const fleet = await createFleet({ name: `Test fleet ${suffix}` });
     fleetId = fleet.id;
 
-    const list = await listFleets({ page: 1, limit: 1, search: `Phase 3 Fleet ${suffix}` });
+    const list = await listFleets({ page: 1, limit: 1, search: `Test fleet ${suffix}` });
     const details = await getFleet(fleetId);
 
     expect(list.items).toHaveLength(1);
@@ -40,7 +40,7 @@ integration("Phase 3 management modules", () => {
 
   it("manages agents and enforces profile and status rules", async () => {
     const suffix = Date.now().toString();
-    const agent = await createAgent({ name: "Phase 3 Agent", email: `phase3-${suffix}@example.com`, fleetId });
+    const agent = await createAgent({ name: "Test courier", email: `courier-${suffix}@example.com`, fleetId });
     agentId = agent.id;
 
     await expect(createAgent({ name: "Missing Fleet", email: `missing-${suffix}@example.com`, fleetId: "ckxxxxxxxxxxxxxxxxxxxxxxxxx" })).rejects.toMatchObject({ code: "FLEET_NOT_FOUND" });

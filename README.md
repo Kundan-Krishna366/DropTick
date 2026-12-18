@@ -20,7 +20,7 @@ For host development use `docker compose up -d postgres redis`, `npm ci`, `npm r
 
 Enter customer coordinates in Fleet setup to place an order. OpsFleet selects the nearest of its three demo stores within a 2 km service area. In Deliveries, mark the order packed to release it for automatic dispatch. A rider confirms pickup, travels to the stored customer location and completes delivery. Orders can be cancelled during packing. In a simulation the worker advances packing at the next tick and performs rider handoff and delivery. Existing pickup-only API clients retain their original workflow.
 
-The model follows Blinkit’s public description of local store picking, packing and rider handoff. OpsFleet uses its own dispatch scoring and simulated travel. [Blinkit FAQ](https://blinkit.com/faq)
+Dispatch scoring and simulated travel run locally.
 
 ## AI insights
 
@@ -52,7 +52,7 @@ All paths below start with `/api/v1`. The liveness, database readiness and login
 | overview, metrics | GET dashboard snapshot or Prometheus text |
 | health, health/ready | GET process liveness or PostgreSQL connectivity |
 
-## Architecture and learning guide
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -64,14 +64,14 @@ flowchart LR
   PostgreSQL --> OutboxPublisher --> Kafka --> Gateway --> Browser
 ```
 
-1. **Phases 0–2.** Next route handlers parse input with Zod. Services use a lazy Prisma client. Versioned migrations live in `prisma/migrations`.
-2. **Phases 3–4.** A fleet owns agents and delivery requests. Assignments reference both. A row lock serializes dispatch per request, a unique key identifies retries, and two partial unique indexes enforce one active assignment per agent and request.
-3. **Phase 5.** Generated geography columns derive longitude/latitude points for existing and new rows. GiST indexes support radius searches with ST_DWithin. ST_Distance ranks candidates in kilometres. Neighborhood dispatch starts at 1.5 km and expands to 3 km by default. Weighted ranking balances pickup distance, location freshness and recent assignments. New simulations use three Faridabad store locations and nearby customer stops snapped to the street network. Set DISPATCH_MAX_RADIUS_KM above the initial radius to double the search distance on empty results up to that ceiling. Agent ID breaks ties. Weighted mode (DISPATCH_STRATEGY=weighted) adds configurable penalties for location age in minutes and assignments in the previous hour. Dispatch scores use straight-line distances. Simulated travel uses street distance.
-4. **Phase 6.** A Lua operation atomically records coordinates, heartbeat and timestamp in a fleet-specific Redis namespace. Older packets are rejected. The worker removes stale GEO entries and periodically snapshots coordinates into PostgreSQL.
-5. **Phase 7.** BullMQ queue `operations` schedules sweeps, simulation ticks and dispatch jobs. Dispatch retries use exponential backoff and stop after five attempts. A failed assignment returns the request to PENDING and marks the agent offline. Completion releases the agent.
-6. **Phases 8–9.** Database triggers insert event rows within the originating transaction. The publisher sends them to Kafka keyed by entity, then marks the rows published. A crash between these steps can redeliver an event. Topics are `opsfleet.agent.v1`, `opsfleet.request.v1`, `opsfleet.assignment.v1`, `opsfleet.dispatch.v1` and `opsfleet.simulation.v1`. The gateway validates events and authenticated room subscriptions. The dashboard refreshes its REST snapshot on an operation event or polling interval.
-7. **Phase 10.** Simulations own dedicated fleets. A seed drives movement, failures and skipped heartbeats. Configure agents, intervalMs, speedKmh, requestsPerMinute, completionSeconds, failureProbability and disconnectProbability. Reset deletes the selected simulation fleet and its dependent database records.
-8. **Phases 11–12.** The Next dashboard uses Leaflet and OpenStreetMap tiles and Lucide. Operational metrics use a single database snapshot for the selected fleet. The delivered percentage includes all orders in the denominator, including open and cancelled orders. Failed rider attempts are counted separately. The map snapshot contains up to 10,000 agents and the latest 100 requests. See `e2e/` for browser verification, `processes/` for the three daemons and `scripts/` for local tools.
+1. **API** Next route handlers parse input with Zod. Services use a lazy Prisma client. Versioned migrations live in `prisma/migrations`.
+2. **Assignment integrity** A fleet owns agents and delivery requests. Assignments reference both. A row lock serializes dispatch per request, a unique key identifies retries, and two partial unique indexes enforce one active assignment per agent and request.
+3. **Dispatch scoring** Generated geography columns derive longitude/latitude points for existing and new rows. GiST indexes support radius searches with ST_DWithin. ST_Distance ranks candidates in kilometres. Neighborhood dispatch starts at 1.5 km and expands to 3 km by default. Weighted ranking balances pickup distance, location freshness and recent assignments. New simulations use three Faridabad store locations and nearby customer stops snapped to the street network. Set DISPATCH_MAX_RADIUS_KM above the initial radius to double the search distance on empty results up to that ceiling. Agent ID breaks ties. Weighted mode (DISPATCH_STRATEGY=weighted) adds configurable penalties for location age in minutes and assignments in the previous hour. Dispatch scores use straight-line distances. Simulated travel uses street distance.
+4. **Live positions** A Lua operation atomically records coordinates, heartbeat and timestamp in a fleet-specific Redis namespace. Older packets are rejected. The worker removes stale GEO entries and periodically snapshots coordinates into PostgreSQL.
+5. **Background jobs** BullMQ queue `operations` schedules sweeps, simulation ticks and dispatch jobs. Dispatch retries use exponential backoff and stop after five attempts. A failed assignment returns the request to PENDING and marks the agent offline. Completion releases the agent.
+6. **Event delivery** Database triggers insert event rows within the originating transaction. The publisher sends them to Kafka keyed by entity, then marks the rows published. A crash between these steps can redeliver an event. Topics are `opsfleet.agent.v1`, `opsfleet.request.v1`, `opsfleet.assignment.v1`, `opsfleet.dispatch.v1` and `opsfleet.simulation.v1`. The gateway validates events and authenticated room subscriptions. The dashboard refreshes its REST snapshot on an operation event or polling interval.
+7. **Simulation** Simulations own dedicated fleets. A seed drives movement, failures and skipped heartbeats. Configure agents, intervalMs, speedKmh, requestsPerMinute, completionSeconds, failureProbability and disconnectProbability. Reset deletes the selected simulation fleet and its dependent database records.
+8. **Dashboard** The Next dashboard uses Leaflet and OpenStreetMap tiles and Lucide. Operational metrics use a single database snapshot for the selected fleet. The delivered percentage includes all orders in the denominator, including open and cancelled orders. Failed rider attempts are counted separately. The map snapshot contains up to 10,000 agents and the latest 100 requests. See `e2e/` for browser verification, `processes/` for the three daemons and `scripts/` for local tools.
 
 ### Business records
 

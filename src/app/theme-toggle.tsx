@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { secondaryButton } from "./dashboard-ui";
 import { Moon, Sun } from "lucide-react";
 
 export default function ThemeToggle() {
@@ -20,7 +21,9 @@ export default function ThemeToggle() {
     setLight(!light);
   }
 
-  return <button className="theme-toggle" onClick={toggle} aria-label="Light mode" aria-pressed={light}>
-    {light ? <Moon size={16}/> : <Sun size={16}/>} {light ? "Dark view" : "Light view"}
-  </button>;
+  return (
+    <button className={secondaryButton} onClick={toggle} aria-label="Light mode" aria-pressed={light}>
+      {light ? <Moon size={16} /> : <Sun size={16} />} {light ? "Dark view" : "Light view"}
+    </button>
+  );
 }

@@ -6,5 +6,3 @@ export const exampleValidationSchema = z
     email: z.string().trim().email().max(254),
   })
   .strict();
-
-export type ExampleValidationInput = z.infer<typeof exampleValidationSchema>;
