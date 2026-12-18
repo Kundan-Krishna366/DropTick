@@ -22,6 +22,14 @@ Enter customer coordinates in Fleet setup to place an order. OpsFleet selects th
 
 Dispatch scoring and simulated travel run locally.
 
+## Pickup rescue
+
+In **Deliveries**, choose **Rescue pickup** on a store order with an assigned rider. The comparison uses the last PostgreSQL location snapshots. PostGIS shortlists up to eight available riders in the same fleet within the dispatch radius. A* compares directed street routes to the warehouse. Travel estimates use the simulation speed or 20 km/h for manual fleets and exclude live traffic.
+
+A dispatcher can confirm a switch when the fastest mapped backup saves at least 60 seconds. The server rechecks the assignment, pickup status, rider availability and routes inside one transaction. It cancels the original assignment, releases that rider and reserves the backup. The order remains assigned and the previous attempt stays in its history. Stale changes return HTTP 409. The dashboard includes the active assignment ID when confirming pickup.
+
+To demonstrate this on a manual fleet, register a rider at 28.405, 77.322019, place an order at 28.396, 77.321 and mark it packed. Once assigned, register another rider near the Sector 15 warehouse at 28.3972251, 77.322019. Open **Rescue pickup** before confirming collection.
+
 ## AI insights
 
 Select one fleet and open **AI insights**. The dashboard refreshes every 5 seconds using `GET /api/v1/insights?fleetId=...`. All calculations run locally and leave dispatch decisions unchanged.
@@ -49,6 +57,7 @@ All paths below start with `/api/v1`. The liveness, database readiness and login
 | assignments/:id | PATCH status COMPLETED, FAILED or CANCELLED |
 | locations, locations/batch | POST agentId, longitude, latitude and ISO timestamp, or an updates array |
 | simulations | POST name and configuration, GET runs, PATCH id and action |
+| assignments/{id}/rescue | GET comparison, POST with `backupId` to switch before pickup |
 | overview, metrics | GET dashboard snapshot or Prometheus text |
 | health, health/ready | GET process liveness or PostgreSQL connectivity |
 

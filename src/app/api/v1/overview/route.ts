@@ -9,7 +9,7 @@ export async function GET(request:Request){
     const [fleets,agents,requests,assignments,counts,requestCounts,assignmentCounts,distance,[performance]]=await db.$transaction([
       db.fleet.findMany({where:{id:fleetId},select:{id:true,name:true},orderBy:{name:"asc"}}),
       db.agent.findMany({where:{fleetId},orderBy:{id:"asc"},take:10000,select:{id:true,fleetId:true,name:true,status:true,currentLatitude:true,currentLongitude:true}}),
-      db.deliveryRequest.findMany({where:{fleetId},orderBy:{createdAt:"desc"},take:100}),
+      db.deliveryRequest.findMany({where:{fleetId},orderBy:{createdAt:"desc"},take:100,include:{assignments:{where:{status:"ACTIVE"},select:{id:true,agent:{select:{name:true}}}}}}),
       db.assignment.findMany({where:{request:{fleetId}},orderBy:{createdAt:"desc"},take:100}),
       db.agent.groupBy({by:["status"],orderBy:{status:"asc"},where:{fleetId},_count:true}),
       db.deliveryRequest.groupBy({by:["status"],orderBy:{status:"asc"},where:{fleetId},_count:true}),

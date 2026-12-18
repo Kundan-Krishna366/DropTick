@@ -15,7 +15,7 @@ export const createRequestSchema = z.object({
   message: "Pickup latitude and longitude must be provided together",
   path: ["pickupLatitude"],
 });
-export const requestStatusUpdateSchema = z.object({ status: requestStatusSchema }).strict();
+export const requestStatusUpdateSchema = z.object({ status: requestStatusSchema, assignmentId: z.string().cuid().optional() }).strict();
 export const requestListQuerySchema = paginationSchema.extend({
   fleetId: z.string().cuid().optional(),
   status: requestStatusSchema.optional(),

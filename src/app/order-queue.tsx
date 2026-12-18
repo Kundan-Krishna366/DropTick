@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Package } from "lucide-react";
+import PickupRescue from "./pickup-rescue";
+import { Package, ArrowRightLeft } from "lucide-react";
 import { DataTable, SearchField, sectionTools } from "./dashboard-ui";
 import { stages, type DashboardData, type Operate } from "./dashboard";
 
@@ -7,12 +8,15 @@ export default function OrderQueue({
   data,
   operate,
   readOnly,
+  onRescue,
 }: {
   data: DashboardData;
   operate: Operate;
   readOnly: boolean;
+  onRescue: (message: string) => void;
 }) {
   const [orderQuery, setOrderQuery] = useState("");
+  const [rescue, setRescue] = useState("");
   const [stage, setStage] = useState("");
   const query = orderQuery.trim().toLowerCase().replace(/^#/, "");
   const ordersShown = data.requests.filter(
@@ -21,12 +25,18 @@ export default function OrderQueue({
       [r.id, r.storeName, r.deliveryAddress].some((value) => value?.toLowerCase().includes(query)),
   );
 
-  const agents = new Map(data.agents.map((agent) => [agent.id, agent.name]));
-  const assignments = new Map(
-    data.assignments.filter((item) => item.status === "ACTIVE").map((item) => [item.requestId, item]),
-  );
   return (
     <section className="my-5 overflow-hidden rounded-xl border bg-panel">
+      {rescue && (
+        <PickupRescue
+          id={rescue}
+          onClose={() => setRescue("")}
+          onSuccess={(message) => {
+            setRescue("");
+            onRescue(message);
+          }}
+        />
+      )}
       <div className={sectionTools}>
         <div className="mr-auto">
           <h3>
@@ -65,8 +75,8 @@ export default function OrderQueue({
         </thead>
         <tbody>
           {ordersShown.map((request) => {
-            const assignment = assignments.get(request.id);
-            const rider = assignment && agents.get(assignment.agentId);
+            const [assignment] = request.assignments;
+            const rider = assignment?.agent.name;
             const update = (status: string) =>
               operate("requests/" + request.id + "/status", "PATCH", { status });
             const finish = (status: string) =>
@@ -95,8 +105,26 @@ export default function OrderQueue({
                           Assign rider
                         </button>
                       )}
-                      {request.status === "ASSIGNED" && request.storeName && (
-                        <button onClick={() => update("IN_PROGRESS")}>Confirm pickup</button>
+                      {request.status === "ASSIGNED" && request.storeName && assignment && (
+                        <>
+                          <button
+                            onClick={() =>
+                              operate("requests/" + request.id + "/status", "PATCH", {
+                                status: "IN_PROGRESS",
+                                assignmentId: assignment.id,
+                              })
+                            }
+                          >
+                            Confirm pickup
+                          </button>
+                          <button
+                            className="border-line bg-panel text-ink hover:bg-ink/5"
+                            onClick={() => setRescue(assignment.id)}
+                          >
+                            <ArrowRightLeft size={14} />
+                            Rescue pickup
+                          </button>
+                        </>
                       )}
                       {assignment && (!request.storeName || request.status === "IN_PROGRESS") && (
                         <button onClick={() => finish("COMPLETED")}>Mark delivered</button>

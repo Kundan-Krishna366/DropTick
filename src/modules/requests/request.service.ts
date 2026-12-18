@@ -58,7 +58,9 @@ export async function updateRequestStatus(id: string, input: RequestStatusUpdate
     throw new ApplicationError("Delivery request status transition is not allowed", "INVALID_STATUS_TRANSITION", 409);
   }
 
+  const assignmentId = input.assignmentId ?? request.assignments.find(row => row.status === "ACTIVE")?.id;
   const updated = await getPrismaClient().deliveryRequest.updateMany({ where: { id, status: request.status,
+    ...(input.status === "IN_PROGRESS" && assignmentId && {updatedAt:request.updatedAt,assignments:{some:{id:assignmentId,status:"ACTIVE"}}}),
     ...(["COMPLETED","CANCELLED"].includes(input.status) && {assignments:{none:{status:"ACTIVE"}}}) }, data: { status: input.status } });
   if (updated.count !== 1) throw new ApplicationError("Delivery request status changed concurrently", "RESOURCE_CONFLICT", 409);
   return getRequest(id);

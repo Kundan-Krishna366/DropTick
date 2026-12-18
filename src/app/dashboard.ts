@@ -21,6 +21,7 @@ export type DashboardData = {
     trace?: [number, number][];
   }[];
   requests: {
+    assignments: {id:string;agent:{name:string}}[];
     id: string;
     deliveryAddress: string | null;
     storeName: string | null;

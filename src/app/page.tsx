@@ -483,6 +483,7 @@ export default function Home() {
             data={data}
             operate={operate}
             readOnly={account?.role === "observer"}
+            onRescue={message=>{setMessage(message);void refresh();}}
           />
         )}
         {view === "Fleet setup" && account?.role !== "observer" && (
