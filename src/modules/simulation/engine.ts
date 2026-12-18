@@ -1,3 +1,4 @@
+import { spawnNode, travelMetres, idleRoute } from "./mobility";
 import { storeOrder } from "@/modules/requests/store-order";
 import { hubs, localStores, advanceToward } from "./geography";
 import { createHash } from "node:crypto";
@@ -5,13 +6,13 @@ import { z } from "zod";
 import { getPrismaClient } from "@/lib/db/prisma";
 import { ApplicationError } from "@/lib/api/application-error";
 import { closestNode, nodes, roadPath, walkRoad, type Coordinate } from "./roads";
-import { recordLocation, redis, storedLocationSchema } from "@/modules/locations/store";
+import { recordLocations, redis, storedLocationSchema, type Location } from "@/modules/locations/store";
 import { finishAssignmentInTransaction } from "@/modules/dispatch/lifecycle";
 
 export const simulationSchema=z.strictObject({
   market:z.literal("faridabad").default("faridabad"),
   name:z.string().trim().min(1).max(80), agents:z.number().int().min(1).max(10000).default(20),
-  seed:z.number().int().default(1), intervalMs:z.number().int().min(500).max(60000).default(5000),
+  seed:z.number().int().default(()=>Math.floor(Math.random()*2147483647)), intervalMs:z.number().int().min(500).max(60000).default(5000),
   requestsPerMinute:z.number().min(0).max(6000).default(12), speedKmh:z.number().min(0).max(160).default(30),
   completionSeconds:z.number().min(1).max(3600).default(60), failureProbability:z.number().min(0).max(1).default(0.01),
   disconnectProbability:z.number().min(0).max(1).default(0.01),
@@ -22,13 +23,12 @@ export function sample(seed:number,tick:number,index:number) {
   return createHash("sha256").update([seed,tick,index].join("/")).digest().readUInt32LE()/4294967296;
 }
 function position(config:Config,tick:number,index:number) {
-  const phase=sample(config.seed,0,index)*2*Math.PI;
-  const angle=phase+tick*config.intervalMs*config.speedKmh/3600000;
   if(config.market==="faridabad"){
-    const store=localStores[index%localStores.length];
-    const [latitude,longitude]=nodes[closestNode([store.lat+Math.sin(angle)*0.002,store.lng+Math.cos(angle)*0.002])];
+    const [latitude,longitude]=nodes[spawnNode(index,sample(config.seed,0,index))];
     return {latitude,longitude};
   }
+  const phase=sample(config.seed,0,index)*2*Math.PI;
+  const angle=phase+tick*config.intervalMs*config.speedKmh/3600000;
   const city=hubs[index%hubs.length];
   return {latitude:city.lat-.025+0.05*sample(config.seed,1,index)+Math.sin(angle)/111,
     longitude:city.lng-.025+0.05*sample(config.seed,2,index)+Math.cos(angle)/98};
@@ -79,6 +79,9 @@ export async function advanceSimulation() {
     const reached=new Set<string>();
     const latest=agents.length?await redis().hmget(`opsfleet:{${fleetId}}:latest`,...agents.map(agent=>agent.id)):[];
     const timestamp=new Date().toISOString();
+    const updates: Location[]=[];
+    const arrivalsByAgent=new Map<string,string>();
+    const returning:string[]=[];
     for(const [i,agent] of agents.entries()){
       const index=Number.parseInt(agent.email,10);
       if(!Number.isFinite(index)||sample(config.seed,tick,index)<config.disconnectProbability)continue;
@@ -102,20 +105,27 @@ export async function advanceSimulation() {
         const origin:Coordinate=[start.latitude,start.longitude];
         const remaining=previous?.route;
         const next=remaining?.[0]??closestNode(origin);
-        const end=closestNode([target.latitude,target.longitude]);
+        const end=trip ? closestNode([target.latitude,target.longitude]) : next;
         if(next<0 || end<0)continue;
-        const route=remaining?.at(-1)===end ? remaining : roadPath(next,end);
+        const route=trip
+          ? remaining?.at(-1)===end ? remaining : roadPath(next,end)
+          : previous?.idle && remaining?.length ? remaining : idleRoute(next,sample(config.seed,tick,-index-1));
         if(!route?.length)continue;
-        const point=walkRoad(remaining?.length?origin:nodes[next],route,km*1000);
-        const accepted=await recordLocation(fleetId,{agentId:agent.id,timestamp,...point});
-        if(accepted && trip && !point.route.length)reached.add(trip.id);
+        const traffic=sample(config.seed,trip ? tick : Math.floor((tick+index%5)/5),index+config.agents*2);
+        const budget=travelMetres(config.speedKmh,config.intervalMs,sample(config.seed,-1,index),traffic,!!trip);
+        const point=walkRoad(remaining?.length?origin:nodes[next],route,budget);
+        updates.push({agentId:agent.id,timestamp,...point,idle:!trip});
+        if(trip && !point.route.length)arrivalsByAgent.set(agent.id,trip.id);
       }else{
         const point=advanceToward(start,target,km);
-        await recordLocation(fleetId,{agentId:agent.id,timestamp,...point});
-        if(trip && point===target)reached.add(trip.id);
+        updates.push({agentId:agent.id,timestamp,...point});
+        if(trip && point===target)arrivalsByAgent.set(agent.id,trip.id);
       }
-      if(agent.status==="OFFLINE")await db.agent.updateMany({where:{id:agent.id,status:"OFFLINE",assignments:{none:{status:"ACTIVE"}}},data:{status:"AVAILABLE"}});
+      if(agent.status==="OFFLINE")returning.push(agent.id);
     }
+    const accepted=await recordLocations(fleetId,updates);
+    for(const [agentId,tripId] of arrivalsByAgent)if(accepted.has(agentId))reached.add(tripId);
+    if(returning.length)await db.agent.updateMany({where:{id:{in:returning},status:"OFFLINE",assignments:{none:{status:"ACTIVE"}}},data:{status:"AVAILABLE"}});
     await db.deliveryRequest.updateMany({where:{fleetId,status:"PACKING"},data:{status:"PENDING"}});
     const rate=config.requestsPerMinute*config.intervalMs/60000;
     const arrivals=Math.floor(tick*rate)-Math.floor((tick-1)*rate);

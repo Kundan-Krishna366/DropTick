@@ -32,3 +32,14 @@ it("uses connected directed streets and keeps turns between GPS samples",()=>{
     }
   }
 });
+
+import { idleRoute, spawnNode, travelMetres } from "./mobility";
+
+it("spreads riders across roads and varies speed and stops",()=>{
+  const starts=Array.from({length:10000},(_,i)=>spawnNode(i,(i*0.61803398875)%1));
+  expect(new Set(starts).size).toBeGreaterThan(4000);
+  const route=idleRoute(starts[0],0.3);
+  for(let i=1;i<route.length;i++)expect(links[route[i-1]]).toContain(route[i]);
+  expect(travelMetres(30,5000,0.5,0.2,false)).toBe(0);
+  expect(travelMetres(30,5000,0.1,0.8,true)).toBeLessThan(travelMetres(30,5000,0.9,0.8,true));
+});

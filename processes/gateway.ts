@@ -18,12 +18,18 @@ const locations = pub.duplicate();
 const pending = new Map<string,Map<string,Location>>();
 const updateSchema = z.object({fleetId:z.string(),location:storedLocationSchema});
 locations.on("message",(_channel,raw)=>{
-  const {fleetId,location}=updateSchema.parse(JSON.parse(raw));
+  const update=updateSchema.safeParse(JSON.parse(raw));
+  if(!update.success)return;
+  const {fleetId,location}=update.data;
   const batch=pending.get(fleetId) ?? new Map<string,Location>();
+  if(location.idle)delete location.route;
   batch.set(location.agentId,location);
   pending.set(fleetId,batch);
 });
+const agentChanges=new Set<string>();
 const broadcast=setInterval(()=>{
+  for(const fleetId of agentChanges)io.to(fleetId).emit("operation",{topic:"opsfleet.agent.v1",operation:"refresh",data:{fleetId}});
+  agentChanges.clear();
   for(const [fleetId,batch] of pending) io.local.to(fleetId).emit("locations",Array.from(batch.values()));
   pending.clear();
 },250);
@@ -59,7 +65,8 @@ async function start() {
   await consumer.run({eachMessage:async({message,topic})=>{
     const value = event.parse(JSON.parse(message.value!.toString()));
     const fleet = value.data.fleetId ?? (value.data.requestId && (await getPrismaClient().deliveryRequest.findUnique({where:{id:value.data.requestId},select:{fleetId:true}}))?.fleetId);
-    if(fleet) io.to(fleet).emit("operation",{topic,...value});
+    if(fleet && topic==="opsfleet.agent.v1")agentChanges.add(fleet);
+    else if(fleet) io.to(fleet).emit("operation",{topic,...value});
   }});
 }
 const started = start();

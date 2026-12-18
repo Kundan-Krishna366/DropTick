@@ -60,6 +60,10 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     await expect(page.locator(".trip-stops")).toContainText("Unit 7, Sector 15");
     await advance("IN_PROGRESS");
     await expect(page.locator(".trip-stops")).toContainText("Delivering now",{timeout:12000});
+    await page.getByRole("button",{name:"AI insights"}).click();
+    await expect(page.getByText(/Early estimates use/)).toBeVisible();
+    await expect(page.getByRole("row").filter({hasText:request.id.slice(-8)})).toBeVisible();
+    await expect(page.getByRole("columnheader",{name:"Since launch"})).toBeVisible();
     const finished=await page.request.patch("/api/v1/assignments/"+assignment.assignmentId,{data:{status:"COMPLETED"}});
     expect(finished.ok()).toBeTruthy();
     await page.getByRole("button",{name:"Deliveries",exact:true}).click();
@@ -91,6 +95,17 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     await page.getByRole("button",{name:"AI insights"}).click();
     await expect(page.getByText("On track",{exact:true})).toBeVisible();
     await expect(page.getByRole("columnheader",{name:"Forecast orders"})).toBeVisible();
+    const planner=page.getByRole("region",{name:"Rider staffing planner"});
+    await planner.getByLabel("Surge warehouse").selectOption("Sector 16");
+    await planner.getByLabel("Demand surge").selectOption("100");
+    await expect(planner.getByText("Scenario orders")).toBeVisible();
+    const sector=planner.getByRole("row").filter({hasText:"Sector 16"});
+    const forecast=Number(await sector.getByRole("cell").nth(4).innerText());
+    await expect(sector.getByRole("cell").nth(5)).toHaveText(String(forecast*2));
+    await planner.getByText("Why these recommendations?").click();
+    await expect(planner.getByText(/Sector 16 · Exponential smoothing/)).toBeVisible();
+    await planner.getByLabel("Demand surge").selectOption("0");
+    await expect(planner.getByText("Scenario orders")).toHaveCount(0);
     await page.getByText("How the estimates perform").click();
     await expect(page.getByText(/Mean absolute error/)).toBeVisible();
     page.once("dialog", dialog=>dialog.dismiss());
@@ -128,6 +143,42 @@ test("observer sees assigned fleets and cannot change operational data",async({p
   }finally{
     await db.query('DELETE FROM "Fleet" WHERE id IN ($1,$2)',[owned,other]);
     await db.query('DELETE FROM "Operator" WHERE id=$1',[id]);
+    await db.end();
+  }
+});
+
+test("groups 10,000 street riders and finds the final courier",async({page})=>{
+  test.setTimeout(90000);
+  const target=new URL(process.env.TEST_DATABASE_URL??"");
+  if(target.pathname!=="/opsfleet_test")throw new Error("Select opsfleet_test");
+  const db=new pg.Client({connectionString:target.href});
+  await db.connect();
+  const key=randomUUID(),email=key+"@example.test",password=randomBytes(24).toString("hex"),salt=randomBytes(16).toString("hex");
+  try {
+    await db.query('INSERT INTO "Operator" VALUES ($1,$2,$3,$4)',[key,email,salt+"."+scryptSync(password,salt,64).toString("hex"),"admin"]);
+    await page.goto("/");
+    await page.getByPlaceholder("Email",{exact:true}).fill(email);
+    await page.getByPlaceholder("Password").fill(password);
+    await page.getByRole("button",{name:"Sign in"}).click();
+    await page.getByRole("button",{name:"Simulation",exact:true}).click();
+    await page.getByLabel("Simulation fleet name").fill(key);
+    await page.getByLabel("Riders",{exact:true}).fill("10000");
+    await page.getByRole("button",{name:"Start simulation"}).click();
+    await expect(page.locator(".roster h3")).toContainText("10000",{timeout:45000});
+    await expect(page.locator(".rider-cluster").first()).toBeVisible();
+    const markers=await page.locator(".leaflet-marker-icon").count();
+    expect(markers).toBeLessThan(600);
+    expect(await page.locator(".roster-list button").count()).toBeLessThanOrEqual(51);
+    await page.getByRole("searchbox").fill("Courier 10000");
+    await page.locator(".roster-list button").first().click();
+    await expect(page.locator(".courier-detail")).toContainText("Courier 10000");
+    const result=await db.query(`SELECT count(DISTINCT ("currentLatitude","currentLongitude")) AS starts
+      FROM "Agent" WHERE "fleetId"=(SELECT id FROM "Fleet" WHERE name=$1)`,[key]);
+    expect(Number(result.rows[0].starts)).toBeGreaterThan(4000);
+    console.log({markers,starts:result.rows[0].starts});
+  } finally {
+    await db.query('DELETE FROM "Fleet" WHERE name=$1',[key]);
+    await db.query('DELETE FROM "Operator" WHERE id=$1',[key]);
     await db.end();
   }
 });

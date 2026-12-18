@@ -24,13 +24,20 @@ async function sweep() {
     }
     const fresh = await redis().zrangebyscore(prefix+":heartbeat",cutoff,"+inf");
     if (fresh.length) {
-      const locations = await redis().hmget(prefix+":latest",...fresh);
-      for (const raw of locations) {
-        if (!raw) continue;
-        const point = storedLocationSchema.parse(JSON.parse(raw));
-        await db.agent.updateMany({where:{id:point.agentId,fleetId:fleet.id,
-          OR:[{lastSeenAt:null},{lastSeenAt:{lt:new Date(point.timestamp)}}]},
-          data:{currentLatitude:point.latitude,currentLongitude:point.longitude,lastSeenAt:new Date(point.timestamp)}});
+      for(let offset=0;offset<fresh.length;offset+=500){
+        const locations=await redis().hmget(prefix+":latest",...fresh.slice(offset,offset+500));
+        const points=locations.flatMap(raw=>{
+          if(!raw)return [];
+          const {agentId,latitude,longitude,timestamp}=storedLocationSchema.parse(JSON.parse(raw));
+          return [{agentId,latitude,longitude,timestamp}];
+        });
+        await db.$executeRaw`UPDATE "Agent" a SET
+          "currentLatitude"=p.latitude,"currentLongitude"=p.longitude,
+          "lastSeenAt"=p.timestamp,"updatedAt"=now() AT TIME ZONE 'UTC'
+          FROM jsonb_to_recordset(${JSON.stringify(points)}::jsonb)
+            AS p("agentId" text,latitude float8,longitude float8,"timestamp" timestamptz)
+          WHERE a.id=p."agentId" AND a."fleetId"=${fleet.id}
+            AND (a."lastSeenAt" IS NULL OR a."lastSeenAt"<p.timestamp)`;
       }
     }
   }

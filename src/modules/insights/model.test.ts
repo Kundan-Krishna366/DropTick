@@ -8,7 +8,8 @@ const examples = Array.from({length:14},(_,i)=>({
 }));
 
 it("requires history and ranks comparable trips by distance",()=>{
-  expect(insights(examples.slice(0,9),[trip],[],at(202)).predictions).toEqual([]);
+  expect(insights([],[trip],[],at(202),0,30).predictions[0]).toMatchObject({matches:0,classification:"On track"});
+  expect(insights(examples.slice(0,9),[trip],[],at(202),1,0).predictions[0].eta).toBeNull();
   const result=insights(examples,[trip],[],at(202));
   expect(result.predictions[0]).toMatchObject({eta:4,classification:"At risk"});
   expect(result.validation?.count).toBe(4);
@@ -23,4 +24,10 @@ it("avoids negative estimates and future training outcomes",()=>{
 it("weights recent arrivals and includes quiet minutes",()=>{
   const forecast=forecastStore({store:"Sector 15",counts:[2,2,2,2,0],waiting:1});
   expect(forecast).toMatchObject({expected:7,recent:8,waiting:1});
+});
+
+it("shows the queue immediately and projects partial windows once 30 seconds pass",()=>{
+  const store={store:"Sector 16",counts:[2],waiting:1};
+  expect(forecastStore(store,0.25)).toMatchObject({expected:null,recent:2,waiting:1});
+  expect(forecastStore(store,0.5).expected).toBe(20);
 });

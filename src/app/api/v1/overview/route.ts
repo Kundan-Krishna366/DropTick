@@ -8,7 +8,7 @@ export async function GET(request:Request){
     const db=getPrismaClient();
     const [fleets,agents,requests,assignments,counts,requestCounts,assignmentCounts,distance,[performance]]=await db.$transaction([
       db.fleet.findMany({where:{id:fleetId},select:{id:true,name:true},orderBy:{name:"asc"}}),
-      db.agent.findMany({where:{fleetId},orderBy:{id:"asc"},take:500}),
+      db.agent.findMany({where:{fleetId},orderBy:{id:"asc"},take:10000,select:{id:true,fleetId:true,name:true,status:true,currentLatitude:true,currentLongitude:true}}),
       db.deliveryRequest.findMany({where:{fleetId},orderBy:{createdAt:"desc"},take:100}),
       db.assignment.findMany({where:{request:{fleetId}},orderBy:{createdAt:"desc"},take:100}),
       db.agent.groupBy({by:["status"],orderBy:{status:"asc"},where:{fleetId},_count:true}),
@@ -24,16 +24,20 @@ export async function GET(request:Request){
         (SELECT count(*)::int FROM "DeliveryRequest" WHERE "createdAt">now()-interval '1 minute'
           AND (${fleetId??null}::text IS NULL OR "fleetId"=${fleetId??null})) AS "requestsLastMinute"`,
     ],{isolationLevel:"RepeatableRead"});
+    const batches=Map.groupBy(agents,agent=>agent.fleetId);
     const pipeline=redis().pipeline();
-    for(const agent of agents)pipeline.hget(`opsfleet:{${agent.fleetId}}:latest`,agent.id);
-    const locations=await pipeline.exec();
-    agents.forEach((agent,i)=>{
-      const raw=locations?.[i]?.[1];
-      if(typeof raw==="string"){
-        const point=storedLocationSchema.parse(JSON.parse(raw));
-        Object.assign(agent,{route:point.route,trace:point.trace});
-        agent.currentLatitude=point.latitude;agent.currentLongitude=point.longitude;
-      }
+    for(const [id,batch] of batches)pipeline.hmget(`opsfleet:{${id}}:latest`,...batch.map(agent=>agent.id));
+    const results=await pipeline.exec();
+    Array.from(batches.values()).forEach((batch,index)=>{
+      const locations=results?.[index]?.[1];
+      if(!Array.isArray(locations))return;
+      batch.forEach((agent,i)=>{
+        if(!locations[i])return;
+        const point=storedLocationSchema.parse(JSON.parse(locations[i]));
+        Object.assign(agent,{route:point.idle?undefined:point.route,trace:point.trace,timestamp:point.timestamp});
+        agent.currentLatitude=point.latitude;
+        agent.currentLongitude=point.longitude;
+      });
     });
     return successResponse({fleets,agents,requests,assignments,counts,requestCounts,assignmentCounts,performance,averageKm:distance._avg.distanceKm});
   }catch(error){return errorResponse(error);}

@@ -251,3 +251,27 @@ body { background:var(--canvas); }
 .watch-status,.insights td b {color:var(--accent);}
 .watch-status[data-alert=true] {color:#ffa55e;}
 :root[data-theme="light"] .watch-status[data-alert=true] {color:#994300;}
+
+.dispatch-map .rider-cluster {
+  display:grid;
+  place-items:center;
+  color:#fff;
+  background:#123d49;
+  border:1px solid #91e3ec;
+  border-radius:50%;
+  box-shadow:0 0 0 3px #16344266;
+  font:600 12px system-ui;
+}
+
+.scenario-controls {display:flex;flex-wrap:wrap;gap:8px;}
+.staffing .plan-summary {
+  margin:0 16px 8px;
+  border-left:3px solid var(--accent);
+  padding:8px 12px;
+  background:var(--canvas);
+  font-size:14px;
+  line-height:1.7;
+}
+.staffing details {padding:12px 16px;border-top:1px solid var(--line);font-size:14px;}
+.staffing summary {cursor:pointer;font-weight:600;}
+.staffing details p {margin:8px 0;}

@@ -24,13 +24,15 @@ The model follows Blinkit’s public description of local store picking, packing
 
 ## AI insights
 
-Select one fleet and open **AI insights**. The dashboard refreshes every 15 seconds using `GET /api/v1/insights?fleetId=...`. All calculations run locally and leave dispatch decisions unchanged.
+Select one fleet and open **AI insights**. The dashboard refreshes every 5 seconds using `GET /api/v1/insights?fleetId=...`. All calculations run locally and leave dispatch decisions unchanged.
 
-- **Delivery watch** starts after 10 eligible completed store trips. It compares warehouse identity and straight-line pickup and drop distances to find seven nearest neighbors. Remaining time averages only trips that lasted longer than the current assignment has already run. Alerts use a 10-minute demo target measured from order placement.
-- **Warehouse demand** forecasts the next five minutes using exponential smoothing over the latest 5–15 full minutes of order arrivals. Each new minute receives 35% weight. Idle and paused minutes can lower the forecast.
+- **Delivery watch** shows assigned orders immediately. Initial estimates use straight-line distances and configured speed (20 km/h for manual fleets). After 10 eligible completed store trips it compares warehouse identity and straight-line pickup and drop distances to find seven nearest neighbors. Remaining time averages only trips that lasted longer than the current assignment has already run. Alerts use a 10-minute demo target measured from order placement.
+- **Warehouse demand** shows queues immediately and projects the observed rate after 30 seconds. After five minutes it uses exponential smoothing (35% weight on the newest minute). After 30 minutes it compares smoothing, a 15-minute moving average and the last five minutes of arrivals for each warehouse. Each historical check uses the previous 15 minutes to predict the following five. The lowest mean absolute error across the latest 3–9 non-overlapping forecast windows wins. The reported error is for model selection, so it can be optimistic. Idle and paused minutes count as zero arrivals.
+- **Rider staffing planner** estimates how many local riders could cover the queue and five-minute forecast. Pick a warehouse and try a 25%, 50% or 100% surge. The scenario changes projected arrivals only. Select Normal demand to reset it. Expand **Why these recommendations?** to review each warehouse’s model and error.
+- Each available rider is counted at the nearest warehouse within 2 km using the fleet’s PostgreSQL location snapshot. Each order consumes one rider. The planner reserves local capacity and allocates spare riders to shortfalls in ascending A* road travel time, up to five minutes. It uses configured speed (20 km/h by default for manual fleets), without travel to the source warehouse, traffic, or returning riders. This is an advisory estimate. No assignments or rider locations change.
 - **Model evaluation** compares mean absolute error at assignment against a fleet-average estimate for up to 50 recent trips. Each prediction uses only trips completed before that assignment began.
 
-The report considers up to 500 recent completed and 500 active store assignments with distance and destination data. Times use the wall clock, so pauses or manual completions can distort estimates. These are simulation estimates without live traffic data.
+The report considers up to 500 recent completed and the oldest 500 active store assignments with distance and destination data. Times use the wall clock, so pauses or manual completions can distort estimates. These are simulation estimates without live traffic data.
 
 ## Operational APIs
 
@@ -69,7 +71,7 @@ flowchart LR
 5. **Phase 7.** BullMQ queue `operations` schedules sweeps, simulation ticks and dispatch jobs. Dispatch retries use exponential backoff and stop after five attempts. A failed assignment returns the request to PENDING and marks the agent offline. Completion releases the agent.
 6. **Phases 8–9.** Database triggers insert event rows within the originating transaction. The publisher sends them to Kafka keyed by entity, then marks the rows published. A crash between these steps can redeliver an event. Topics are `opsfleet.agent.v1`, `opsfleet.request.v1`, `opsfleet.assignment.v1`, `opsfleet.dispatch.v1` and `opsfleet.simulation.v1`. The gateway validates events and authenticated room subscriptions. The dashboard refreshes its REST snapshot on an operation event or polling interval.
 7. **Phase 10.** Simulations own dedicated fleets. A seed drives movement, failures and skipped heartbeats. Configure agents, intervalMs, speedKmh, requestsPerMinute, completionSeconds, failureProbability and disconnectProbability. Reset deletes the selected simulation fleet and its dependent database records.
-8. **Phases 11–12.** The Next dashboard uses Leaflet and OpenStreetMap tiles and Lucide. Operational metrics use a single database snapshot for the selected fleet. The delivered percentage includes all orders in the denominator, including open and cancelled orders. Failed rider attempts are counted separately. The map snapshot contains up to 500 agents and the latest 100 requests. See `e2e/` for browser verification, `processes/` for the three daemons and `scripts/` for local tools.
+8. **Phases 11–12.** The Next dashboard uses Leaflet and OpenStreetMap tiles and Lucide. Operational metrics use a single database snapshot for the selected fleet. The delivered percentage includes all orders in the denominator, including open and cancelled orders. Failed rider attempts are counted separately. The map snapshot contains up to 10,000 agents and the latest 100 requests. See `e2e/` for browser verification, `processes/` for the three daemons and `scripts/` for local tools.
 
 ### Business records
 
@@ -201,6 +203,6 @@ The browser workflow covers sign-in, fleet creation, registration, dispatch and 
 
 ### Street routing
 
-The Faridabad simulator uses A* over a local directed graph for both pickup and drop-off. Each tick uses the configured speed and elapsed simulation interval. The map follows the intervening street vertices and highlights the remaining path. Addresses use nearby road access points. Turn restrictions, live closures and traffic are outside this simulation.
+The Faridabad simulator uses A* over a local directed graph for both pickup and drop-off. Riders start on neighborhood streets within 1.45 km of their assigned store. Available riders wait or follow short directed street paths. Each rider has an individual pace, with varying traffic delays and stops. The configured speed is the upper bound. A new run generates a random seed unless one is supplied. The map groups nearby riders at each zoom level. Above 150 riders, select a courier to display their route. Search covers the full snapshot and the list loads in batches of 50. Addresses use nearby road access points. Turn restrictions, live closures and traffic are outside this simulation.
 
 The street database in `src/modules/simulation/faridabad.json` is derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), retrieved via Overpass on 18 December 2026, and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). It includes connected road geometry and one-way links in the local delivery area.

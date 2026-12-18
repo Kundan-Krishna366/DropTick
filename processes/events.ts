@@ -17,10 +17,13 @@ async function publish() {
   try {
     while (running) {
       const rows = await db.$queryRaw<EventRow[]>`SELECT id,topic,entity,payload FROM "OperationalEvent"
-        WHERE published IS NULL ORDER BY created,id LIMIT 100`;
-      for (const row of rows) {
-        await producer.send({topic:row.topic,messages:[{key:row.entity,value:JSON.stringify({id:row.id,...row.payload})}]});
-        await db.$executeRaw`UPDATE "OperationalEvent" SET published=now() WHERE id=${row.id}::uuid`;
+        WHERE published IS NULL ORDER BY created,id LIMIT 500`;
+      if (rows.length) {
+        const batches=Map.groupBy(rows,row=>row.topic);
+        await producer.sendBatch({topicMessages:Array.from(batches,([topic,batch])=>({
+          topic,messages:batch.map(row=>({key:row.entity,value:JSON.stringify({id:row.id,...row.payload})}))
+        }))});
+        await db.$executeRaw`UPDATE "OperationalEvent" SET published=now() WHERE id=ANY(${rows.map(row=>row.id)}::uuid[])`;
       }
       if (!rows.length) await delay(250);
     }

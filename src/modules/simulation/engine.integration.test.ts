@@ -36,7 +36,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)("collec
   process.env.DATABASE_URL=url.href;
   process.env.REDIS_URL=process.env.TEST_REDIS_URL;
   const db=getPrismaClient();
-  const run=await startSimulation(simulationSchema.parse({name:"Neighborhood test",agents:1,requestsPerMinute:1,
+  const run=await startSimulation(simulationSchema.parse({name:"Neighborhood test",seed:1,agents:1,requestsPerMinute:1,
     intervalMs:60000,speedKmh:160,failureProbability:0,disconnectProbability:0,completionSeconds:1}));
   try {
     await advanceSimulation();

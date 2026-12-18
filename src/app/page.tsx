@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import {useCallback,useEffect,useState,type FormEvent} from "react";
+import {useCallback,useEffect,useState,useRef,useMemo,type FormEvent} from "react";
 import {io} from "socket.io-client";
 import FleetInsights from "./fleet-insights";
 import {BrainCircuit,Truck,Activity,MapPinned,Package,Warehouse,Play} from "lucide-react";
@@ -10,7 +10,7 @@ const FleetMap=dynamic(()=>import("./fleet-map"),{ssr:false});
 type Count={status:string;_count:number};
 type Data={
   fleets:{id:string;name:string}[];
-  agents:{id:string;name:string;status:string;currentLatitude:number|null;currentLongitude:number|null;route?:number[];trace?:[number,number][]}[];
+  agents:{id:string;name:string;status:string;currentLatitude:number|null;currentLongitude:number|null;timestamp?:string;route?:number[];trace?:[number,number][]}[];
   requests:{id:string;deliveryAddress:string|null;storeName:string|null;customerLatitude:number|null;customerLongitude:number|null;status:string;pickupLatitude:number|null;pickupLongitude:number|null}[];
   assignments:{id:string;status:string;requestId:string;agentId:string;distanceKm:number|null}[];
   counts:Count[];requestCounts:Count[];assignmentCounts:Count[];averageKm:number|null;performance:{meanWaitSeconds:number|null;requestsLastMinute:number};
@@ -36,15 +36,19 @@ export default function Home(){
   },[view]);
   const stages:Record<string,string>={PACKING:"Packing",PENDING:"Ready for pickup",ASSIGNING:"Finding rider",ASSIGNED:"Rider assigned",IN_PROGRESS:"Out for delivery",COMPLETED:"Delivered",CANCELLED:"Cancelled"};
   const [account,setAccount]=useState<{role:string;fleets:{id:string;name:string;simulated:boolean}[]}|null>(null);
+  const revision=useRef(0);
   const refresh=useCallback(async()=>{
+    const request=++revision.current;
     try{
       const profile:{role:string;fleets:{id:string;name:string;simulated:boolean}[]}=await api("auth/me");
+      if(request!==revision.current)return;
       setAccount(profile);
       if(!fleet && profile.role!=="admin"){
         if(profile.fleets.length)setFleet(profile.fleets[0].id);
         return;
       }
-      setData(await api("overview"+(fleet?"?fleetId="+encodeURIComponent(fleet):"")));}
+      const snapshot=await api("overview"+(fleet?"?fleetId="+encodeURIComponent(fleet):""));
+      if(request===revision.current)setData(snapshot);}
     catch(error){setMessage((error as Error).message);}
   },[fleet]);
   useEffect(()=>{const first=setTimeout(refresh,0);const timer=setInterval(refresh,5000);return ()=>{clearTimeout(first);clearInterval(timer);};},[refresh]);
@@ -52,21 +56,31 @@ export default function Home(){
     if(!fleet)return;
     const socket=io(process.env.NEXT_PUBLIC_GATEWAY_URL??"http://localhost:3001",{withCredentials:true});
     socket.on("connect",()=>{setOnline(true);socket.emit("subscribe",fleet);});
-    socket.on("disconnect",()=>setOnline(false));socket.on("operation",refresh);
-    socket.on("locations",(points:{agentId:string;latitude:number;longitude:number;route?:number[];trace?:[number,number][]}[])=>{
+    socket.on("disconnect",()=>setOnline(false));let scheduled:ReturnType<typeof setTimeout>|undefined;
+    socket.on("operation",()=>{
+      scheduled??=setTimeout(()=>{scheduled=undefined;void refresh();},2500);
+    });
+    socket.on("locations",(points:{agentId:string;latitude:number;longitude:number;timestamp?:string;route?:number[];trace?:[number,number][]}[])=>{
       const latest=new Map(points.map(point=>[point.agentId,point]));
       setData(current=>current && {...current,agents:current.agents.map(agent=>{
         const point=latest.get(agent.id);
-        return point?{...agent,trace:point.trace,route:point.route,currentLatitude:point.latitude,currentLongitude:point.longitude}:agent;
+        return point && (!agent.timestamp || !point.timestamp || point.timestamp>agent.timestamp)?{...agent,timestamp:point.timestamp,trace:point.trace,route:point.route,currentLatitude:point.latitude,currentLongitude:point.longitude}:agent;
       })});
     });
-    return ()=>{socket.disconnect();};
+    return ()=>{clearTimeout(scheduled);socket.disconnect();};
   },[fleet,refresh]);
   async function operate(path:string,method:string,body:unknown){
-    try{const result=await api(path,method,body);await refresh();if(path==="simulations" && method==="POST"){setFleet(result.fleetId);setView("Live map");}setMessage("Saved");if(path==="simulations")setRuns(await api("simulations"));}
+    try{const result=await api(path,method,body);if(path==="simulations" && method==="POST"){setFleet(result.fleetId);setView("Live map");}else await refresh();setMessage("Saved");if(path==="simulations")setRuns(await api("simulations"));}
     catch(error){setMessage((error as Error).message);}
   }
   function form(event:FormEvent<HTMLFormElement>){event.preventDefault();return Object.fromEntries(new FormData(event.currentTarget)) as Record<string,string>;}
+  const pins=useMemo(()=>!data || view!=="Live map"?[]:[...data.agents.flatMap(a=>a.currentLatitude===null||a.currentLongitude===null?[]:[{id:a.id,name:a.name,status:a.status,route:a.route,trace:a.trace,lat:a.currentLatitude,lng:a.currentLongitude}]),...data.requests.flatMap(r=>{
+    if(r.pickupLatitude===null || r.pickupLongitude===null || ["COMPLETED","CANCELLED"].includes(r.status))return [];
+    const stops=[{id:r.id,name:(r.storeName??"Local")+" warehouse",status:r.status,lat:r.pickupLatitude,lng:r.pickupLongitude}];
+    if(["ASSIGNED","IN_PROGRESS"].includes(r.status) && r.customerLatitude!==null && r.customerLongitude!==null)
+      stops.push({id:r.id+"-home",name:r.deliveryAddress??"Customer location",status:"CUSTOMER",lat:r.customerLatitude,lng:r.customerLongitude});
+    return stops;
+  })],[data,view]);
   if(account && !account.fleets.length && account.role!=="admin")return <main className="console"><header><h1>OpsFleet</h1><ThemeToggle/></header><p>Your account has no assigned fleets.</p></main>;
   if(!data)return <main className="console login"><header><h1><Truck/> OpsFleet</h1><ThemeToggle/></header><h2>Operator sign-in</h2><form onSubmit={e=>void operate("auth/login","POST",form(e))}><input required type="email" name="email" defaultValue={demoLogin.email} placeholder="Email"/><input required type="password" name="password" defaultValue={demoLogin.password} placeholder="Password"/><button>Sign in</button></form><p role="status">{message||"Connecting…"}</p></main>;
   const total=(rows:Count[])=>rows.reduce((n,row)=>n+row._count,0);
@@ -94,13 +108,6 @@ export default function Home(){
       ["Average straight-line pickup distance per assignment",data.averageKm===null?"—":data.averageKm.toFixed(2)+" km"]
     ]}
   ];
-  const pins=[...data.agents.flatMap(a=>a.currentLatitude===null||a.currentLongitude===null?[]:[{id:a.id,name:a.name,status:a.status,route:a.route,trace:a.trace,lat:a.currentLatitude,lng:a.currentLongitude}]),...data.requests.flatMap(r=>{
-    if(r.pickupLatitude===null || r.pickupLongitude===null || ["COMPLETED","CANCELLED"].includes(r.status))return [];
-    const stops=[{id:r.id,name:(r.storeName??"Local")+" warehouse",status:r.status,lat:r.pickupLatitude,lng:r.pickupLongitude}];
-    if(["ASSIGNED","IN_PROGRESS"].includes(r.status) && r.customerLatitude!==null && r.customerLongitude!==null)
-      stops.push({id:r.id+"-home",name:r.deliveryAddress??"Customer location",status:"CUSTOMER",lat:r.customerLatitude,lng:r.customerLongitude});
-    return stops;
-  })];
   return <main className="console dispatch-shell"><aside className="workspace-rail"><h1><Truck/> OpsFleet</h1>
     <nav className="workspace-nav" aria-label="Workspace sections">{["Live map","Deliveries","AI insights",...(account?.role!=="observer"?["Fleet setup"]:[]),...(account?.role==="admin"?["Simulation"]:[])].map(section=><button key={section} aria-pressed={view===section} onClick={()=>{setMessage("");setView(section);}}>{section==="Live map"?<MapPinned/>:section==="Deliveries"?<Package/>:section==="AI insights"?<BrainCircuit/>:section==="Fleet setup"?<Warehouse/>:<Play/>}{section}</button>)}</nav><div className="rail-footer"><span><Activity size={15}/> {online?"Live stream":"Polling"}</span><ThemeToggle/></div></aside><div className="workspace-body">
     <div className="fleet-toolbar"><h2>{view==="Live map"?"Fleet operations":view}</h2><select aria-label="Fleet" value={fleet} onChange={e=>setFleet(e.target.value)}>{account?.role==="admin"&&<option value="">All fleets</option>}{[false,true].map(simulated=>{
