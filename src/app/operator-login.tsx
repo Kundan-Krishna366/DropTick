@@ -1,4 +1,5 @@
-import { ArrowRight, Truck, MapPin } from "lucide-react";
+import { ArrowRight, MapPin } from "lucide-react";
+import Brand from "./brand";
 import ThemeToggle from "./theme-toggle";
 import { demoLogin } from "@/lib/auth/demo";
 import { form, type Operate } from "./dashboard";
@@ -7,9 +8,7 @@ export default function OperatorLogin({ message, operate }: { message: string; o
     <main className="m-auto grid min-h-dvh w-full max-w-[960px] content-center p-4 md:grid-cols-[1fr_1.08fr] md:p-6">
       <section className="rounded-2xl border bg-panel p-6 md:rounded-r-none md:p-10">
         <header className="mb-12 flex flex-wrap items-center justify-between gap-2">
-          <h1>
-            <Truck /> OpsFleet
-          </h1>
+          <Brand />
           <ThemeToggle />
         </header>
         <h2 className="mb-2">Operator sign-in</h2>

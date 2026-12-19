@@ -1,6 +1,6 @@
-# OpsFleet technical guide
+# Hopline technical guide
 
-OpsFleet is a local fleet dispatch simulator. Operators can create fleets, register couriers, submit pickups and follow assignments on a map. PostgreSQL owns delivery state. Redis holds recent positions, and separate processes handle scheduled jobs and event delivery.
+Hopline is a local fleet dispatch simulator. Operators can create fleets, register couriers, submit pickups and follow assignments on a map. PostgreSQL owns delivery state. Redis holds recent positions, and separate processes handle scheduled jobs and event delivery.
 
 ## Local setup
 
@@ -18,7 +18,7 @@ For host development use `docker compose up -d postgres redis`, `npm ci`, `npm r
 
 ## Neighborhood order workflow
 
-Enter customer coordinates in Fleet setup to place an order. OpsFleet selects the nearest of its three demo stores within a 2 km service area. In Deliveries, mark the order packed to release it for automatic dispatch. A rider confirms pickup, travels to the stored customer location and completes delivery. Orders can be cancelled during packing. In a simulation the worker advances packing at the next tick and performs rider handoff and delivery. Existing pickup-only API clients retain their original workflow.
+Enter customer coordinates in Fleet setup to place an order. Hopline selects the nearest of its three demo stores within a 2 km service area. In Deliveries, mark the order packed to release it for automatic dispatch. A rider confirms pickup, travels to the stored customer location and completes delivery. Orders can be cancelled during packing. In a simulation the worker advances packing at the next tick and performs rider handoff and delivery. Existing pickup-only API clients retain their original workflow.
 
 Dispatch scoring and simulated travel run locally.
 

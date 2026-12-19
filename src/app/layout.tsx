@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "OpsFleet",
-  description: "Simulation-first fleet dispatch and optimization platform",
+  title: "Hopline",
+  icons: { icon: "/hopline.svg" },
+  description: "Simulate local deliveries and track riders on the streets of Faridabad.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

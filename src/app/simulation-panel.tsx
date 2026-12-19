@@ -1,6 +1,48 @@
+import { useState } from "react";
 import { Play, Activity, MapPinned } from "lucide-react";
 import { formGrid } from "./dashboard-ui";
 import { form, type Operate, type SimulationRun } from "./dashboard";
+export function SimulationForm({
+  operate,
+  initialName = "",
+}: {
+  operate: Operate;
+  initialName?: string;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  return (
+    <form
+      className={formGrid}
+      onSubmit={async (e) => {
+        const values = form(e);
+        setSubmitting(true);
+        await operate("simulations", "POST", {
+          name: values.name,
+          agents: Number(values.agents),
+          requestsPerMinute: Number(values.rate),
+        });
+        setSubmitting(false);
+      }}
+    >
+      <label className="col-span-full">
+        Simulation fleet name
+        <input required name="name" defaultValue={initialName} placeholder="e.g. Faridabad Express" />
+      </label>
+      <label>
+        Riders <input required name="agents" type="number" min="1" max="10000" defaultValue="20" />
+      </label>
+      <label>
+        Orders per minute{" "}
+        <input required name="rate" type="number" min="0" max="6000" defaultValue="12" />
+      </label>
+      <button disabled={submitting} className="w-full">
+        <Play size={16} />
+        {submitting ? "Starting…" : "Start simulation"}
+      </button>
+    </form>
+  );
+}
+
 export default function SimulationPanel({
   runs,
   operate,
@@ -18,32 +60,7 @@ export default function SimulationPanel({
           Start a simulation
         </h3>
         <p>Stores pack orders before nearby riders collect them for doorstep delivery.</p>
-        <form
-          className={formGrid}
-          onSubmit={(e) => {
-            const values = form(e);
-            void operate("simulations", "POST", {
-              name: values.name,
-              agents: Number(values.agents),
-              requestsPerMinute: Number(values.rate),
-            });
-          }}
-        >
-          <label className="col-span-full">
-            Simulation fleet name
-            <input required name="name" placeholder="e.g. Faridabad Express" />
-          </label>
-          <label>
-            Riders <input name="agents" type="number" min="1" max="10000" defaultValue="20" />
-          </label>
-          <label>
-            Orders per minute <input name="rate" type="number" min="0" max="6000" defaultValue="12" />
-          </label>
-          <button>
-            <Play size={16} />
-            Start simulation
-          </button>
-        </form>
+        <SimulationForm operate={operate} />
       </article>
       <article>
         <h3>

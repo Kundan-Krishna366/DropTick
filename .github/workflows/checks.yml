@@ -1,4 +1,4 @@
-name: OpsFleet checks
+name: Hopline checks
 on: [push, pull_request]
 jobs:
   checks:

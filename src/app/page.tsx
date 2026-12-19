@@ -3,30 +3,13 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState, useRef, useMemo } from "react";
 import { io } from "socket.io-client";
 import FleetInsights from "./fleet-insights";
-import {
-  BrainCircuit,
-  Truck,
-  Activity,
-  MapPinned,
-  Package,
-  Warehouse,
-  Play,
-  Trash2,
-  Users,
-  PackageCheck,
-  Bike,
-  Clock3,
-  MapPin,
-  X,
-  Layers,
-  Route,
-} from "lucide-react";
-import { secondaryButton } from "./dashboard-ui";
+import { MapPin, Trash2, X } from "lucide-react";
 import { stages, type Account, type Count, type DashboardData, type SimulationRun } from "./dashboard";
 import FleetSetup from "./fleet-setup";
 import OperatorLogin from "./operator-login";
 import OrderQueue from "./order-queue";
-import SimulationPanel from "./simulation-panel";
+import SimulationPanel, { SimulationForm } from "./simulation-panel";
+import Brand from "./brand";
 import ThemeToggle from "./theme-toggle";
 const FleetMap = dynamic(() => import("./fleet-map"), { ssr: false });
 async function api(path: string, method = "GET", body?: unknown) {
@@ -222,7 +205,7 @@ export default function Home() {
     return (
       <main className="p-6">
         <header className="mb-12 flex flex-wrap items-center justify-between gap-2">
-          <h1>OpsFleet</h1>
+          <Brand />
           <ThemeToggle />
         </header>
         <p>Your account has no assigned fleets.</p>
@@ -273,41 +256,31 @@ export default function Home() {
     },
   ];
   const navigation = [
-    { label: "Live map", icon: MapPinned },
-    { label: "Deliveries", icon: Package },
-    { label: "AI insights", icon: BrainCircuit },
-    ...(account?.role !== "observer" ? [{ label: "Fleet setup", icon: Warehouse }] : []),
-    ...(account?.role === "admin" ? [{ label: "Simulation", icon: Play }] : []),
+    "Live map",
+    "Deliveries",
+    "AI insights",
+    ...(account?.role !== "observer" ? ["Fleet setup"] : []),
+    ...(account?.role === "admin" ? ["Simulation"] : []),
   ];
   const stats = [
-    {
-      label: "Available couriers",
-      value: count(data.counts, "AVAILABLE"),
-      icon: Users,
-      color: "text-accent",
-    },
-    {
-      label: "Pending pickups",
-      value: count(data.requestCounts, "PENDING"),
-      icon: Clock3,
-      color: "text-warning",
-    },
-    { label: "Active deliveries", value: activeOrders, icon: Bike, color: "text-sky-400" },
-    { label: "Completed deliveries", value: completed, icon: PackageCheck, color: "text-violet-400" },
-  ];
+    ["Available couriers", count(data.counts, "AVAILABLE")],
+    ["Pending pickups", count(data.requestCounts, "PENDING")],
+    ["Active deliveries", activeOrders],
+    ["Completed deliveries", completed],
+  ] as const;
+  const live = view === "Live map";
+  const firstRun = account?.role === "admin" && !account.fleets.length && !fleet;
   return (
-    <main className="grid min-h-dvh content-start items-start min-[901px]:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)]">
-      <aside className="flex flex-wrap items-center gap-3 border-b bg-panel p-3 [&_h1]:mr-auto min-[901px]:sticky min-[901px]:top-0 min-[901px]:h-dvh min-[901px]:flex-col min-[901px]:items-stretch min-[901px]:gap-6 min-[901px]:border-r min-[901px]:py-6">
-        <h1>
-          <Truck /> OpsFleet
-        </h1>
+    <main className="flex min-h-dvh flex-col">
+      <header className="flex flex-wrap items-center gap-x-2 border-b bg-panel px-3 sm:px-6 lg:h-16 lg:flex-nowrap [&_h1]:mr-auto [&_h1]:h-14 lg:[&_h1]:mr-8 [&_img]:size-8">
+        <Brand />
         <nav
-          className="grid gap-1 max-[900px]:order-3 max-[900px]:w-full max-[900px]:auto-cols-fr max-[900px]:grid-flow-col"
+          className="order-last flex w-full justify-between lg:order-none lg:mr-auto lg:h-full lg:w-auto lg:gap-6"
           aria-label="Workspace sections"
         >
-          {navigation.map(({ label, icon: Icon }) => (
+          {navigation.map((label) => (
             <button
-              className="flex-col gap-1 bg-transparent px-0 text-[10px] text-muted hover:bg-ink/5 aria-pressed:bg-brand aria-pressed:text-stone-950 sm:text-xs md:flex-row md:gap-3 md:p-3 md:text-sm min-[901px]:justify-start [&_svg]:size-[18px]"
+              className="rounded-none border-0 border-b-2 bg-transparent px-0 text-[11px] font-medium text-muted hover:text-ink aria-pressed:border-warning aria-pressed:text-ink sm:text-sm"
               key={label}
               aria-pressed={view === label}
               onClick={() => {
@@ -315,28 +288,18 @@ export default function Home() {
                 setView(label);
               }}
             >
-              <Icon />
               {label}
             </button>
           ))}
         </nav>
-        <div className="flex items-center gap-4 text-xs text-muted max-sm:[&_span]:hidden min-[901px]:mt-auto min-[901px]:grid min-[901px]:border-t min-[901px]:pt-4">
-          <span
-            className="flex items-center gap-2 data-[connected=true]:[&_svg]:text-accent"
-            data-connected={online}
-          >
-            <Activity size={16} /> {online ? "Live stream" : "Auto-refresh"}
-          </span>
-          <ThemeToggle />
-        </div>
-      </aside>
-      <div className="min-w-0 px-3 pt-4 pb-9 md:px-[2vw] md:pt-6">
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          <h2>{view === "Live map" ? "Fleet operations" : view}</h2>
-          <div className="relative flex items-center [&_svg]:pointer-events-none [&_svg]:absolute [&_svg]:left-3 [&_svg]:text-muted">
-            <Layers size={16} />
+        {!firstRun && (
+          <>
+            <span className="mr-3 hidden items-center gap-2 text-xs text-muted xl:flex">
+              <i className={online ? "size-2 rounded-full bg-accent" : "size-2 rounded-full bg-muted"} />
+              {online ? "Live stream" : "Auto-refresh"}
+            </span>
             <select
-              className="max-w-[120px] pl-9 text-xs sm:min-w-[150px] sm:max-w-[260px] sm:text-sm"
+              className="max-w-[27vw] px-1 text-xs sm:w-44 sm:px-3 sm:text-sm"
               aria-label="Fleet"
               value={fleet}
               onChange={(e) => {
@@ -360,36 +323,40 @@ export default function Home() {
                 ) : null;
               })}
             </select>
-          </div>
-          {account?.role === "admin" && fleet && (
-            <button
-              className="border-line bg-transparent p-2.5 text-muted hover:border-rose-700 hover:bg-rose-950 hover:text-rose-300"
-              aria-label="Delete fleet"
-              title="Delete the selected fleet"
-              onClick={async () => {
-                const name = account.fleets.find((item) => item.id === fleet)?.name;
-                if (
-                  !window.confirm(
-                    `Delete ${name}? This permanently removes its agents, requests, assignments and simulation.`,
-                  )
+          </>
+        )}
+        {account?.role === "admin" && fleet && (
+          <button
+            className="border-line bg-transparent p-2.5 text-muted hover:border-rose-700 hover:bg-rose-950 hover:text-rose-300"
+            aria-label="Delete fleet"
+            title="Delete the selected fleet"
+            onClick={async () => {
+              const name = account.fleets.find((item) => item.id === fleet)?.name;
+              if (
+                !window.confirm(
+                  `Delete ${name}? This permanently removes its agents, requests, assignments and simulation.`,
                 )
-                  return;
-                try {
-                  await api("fleets/" + fleet, "DELETE");
-                  setFleet("");
-                  setMessage("Fleet deleted");
-                } catch (error) {
-                  setMessage((error as Error).message);
-                }
-              }}
-            >
-              <Trash2 size={16} />
-            </button>
-          )}
-        </div>
-
+              )
+                return;
+              try {
+                await api("fleets/" + fleet, "DELETE");
+                  setAccount({ ...account, fleets: account.fleets.filter((item) => item.id !== fleet) });
+                setFleet("");
+                setMessage("Fleet deleted");
+              } catch (error) {
+                setMessage((error as Error).message);
+              }
+            }}
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
+        <ThemeToggle />
+      </header>
+      <div className={live ? "flex flex-1 flex-col" : "mx-auto w-full max-w-[1440px] p-4 sm:p-8"}>
+        {!live && <h2 className="mb-6">{view}</h2>}
         {message && (
-          <div className="mb-4 flex items-center justify-between rounded-lg bg-ink/5 px-3" role="status">
+          <div className="flex items-center justify-between border-b bg-panel px-4" role="status">
             {message}
             <button
               className="bg-transparent text-ink"
@@ -400,79 +367,72 @@ export default function Home() {
             </button>
           </div>
         )}
-        {(view === "Live map" || view === "Deliveries") && (
+        {!firstRun && (live || view === "Deliveries") && (
           <section
-            className="mb-5 grid grid-cols-2 gap-2 md:grid-cols-4 xl:gap-4"
+            className="flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:gap-6 sm:px-6"
             aria-label="Current operations"
           >
-            {stats.map(({ label, value, icon: Icon, color }) => (
-              <div
-                className="grid grid-cols-[auto_1fr] items-center gap-x-2 rounded-xl border bg-panel p-2.5 xl:gap-x-4 xl:p-4"
-                key={label}
-              >
-                <i
-                  className={`row-span-2 grid size-7 place-items-center rounded-lg bg-current/10 xl:size-10 ${color}`}
-                >
-                  <Icon size={18} />
-                </i>
-                <small className="text-[11px] xl:text-[13px]">{label}</small>
-                <strong className="text-2xl tracking-tight">{value.toLocaleString("en-IN")}</strong>
-              </div>
-            ))}
+            {live && <h2 className="sm:text-lg">Fleet operations</h2>}
+            <dl className="grid w-full grid-cols-2 gap-x-6 gap-y-2 sm:flex sm:w-auto">
+              {stats.map(([label, value]) => (
+                <div className="flex items-center justify-between gap-2 text-xs" key={label}>
+                  <dt>{label}</dt>
+                  <dd className="text-base font-semibold">{value.toLocaleString("en-IN")}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
         )}
-        {view === "Live map" && (
+        {live && (
           <>
-            {!account?.fleets.length && account?.role === "admin" && (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-panel p-5 [&_div]:mr-auto">
-                <div>
-                  <h3>Start with a fleet</h3>
-                  <p>Simulate local deliveries or register your own couriers.</p>
+            <FleetMap
+              key={fleet}
+              pins={pins}
+              assignments={data.assignments}
+              setup={
+                firstRun && (
+                  <div className="p-5 sm:p-7">
+                    <div className="mb-4 flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-warning">
+                      <MapPin size={14} /> Faridabad, India
+                    </div>
+                    <h2 className="mb-2 text-[28px]">Fleet operations</h2>
+                    <p className="leading-relaxed">
+                      Start a simulation to follow riders from warehouse pickup to doorstep delivery.
+                    </p>
+                    <SimulationForm operate={operate} initialName="Faridabad Express" />
+                    <button
+                      className="mt-2 w-full bg-transparent text-muted hover:text-ink hover:underline"
+                      onClick={() => setView("Fleet setup")}
+                    >
+                      Create a fleet manually
+                    </button>
+                  </div>
+                )
+              }
+            />
+            {!firstRun && (
+              <details className="border-y px-5 py-3.5 [&_p]:mt-3">
+                <summary>Operational metrics</summary>
+                <div className="metric-details grid gap-6 py-5 sm:grid-cols-2 lg:grid-cols-3 [&_dd]:font-semibold">
+                  {groups.map((group) => (
+                    <section key={group.title}>
+                      <h3>{group.title}</h3>
+                      <dl>
+                        {group.rows.map(([label, value]) => (
+                          <div
+                            className="flex justify-between gap-4 border-t py-2.5 first:text-accent"
+                            key={label}
+                          >
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </section>
+                  ))}
                 </div>
-                <button onClick={() => setView("Simulation")}>
-                  <Play size={16} />
-                  Set up simulation
-                </button>
-                <button className={secondaryButton} onClick={() => setView("Fleet setup")}>
-                  Create manually
-                </button>
-              </div>
+              </details>
             )}
-            <div
-              className="mb-3 flex items-center justify-between gap-2 [&_span]:flex [&_span]:items-center [&_span]:gap-1 [&_span]:text-xs [&_span]:text-muted"
-              id="live-map"
-            >
-              <h3>
-                <Route size={18} />
-                Live fleet map
-              </h3>
-              <span>
-                <MapPin size={14} />
-                Faridabad · Street routes
-              </span>
-            </div>
-            <FleetMap key={fleet} pins={pins} assignments={data.assignments} />
-            <details className="mt-4 border-b py-3.5 [&_p]:mt-3">
-              <summary>Operational metrics</summary>
-              <div className="metric-details grid gap-6 py-5 sm:grid-cols-2 lg:grid-cols-3 [&_dd]:font-semibold">
-                {groups.map((group) => (
-                  <section key={group.title}>
-                    <h3>{group.title}</h3>
-                    <dl>
-                      {group.rows.map(([label, value]) => (
-                        <div
-                          className="flex justify-between gap-4 border-t py-2.5 first:text-accent"
-                          key={label}
-                        >
-                          <dt>{label}</dt>
-                          <dd>{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-                ))}
-              </div>
-            </details>
           </>
         )}
 
@@ -483,7 +443,10 @@ export default function Home() {
             data={data}
             operate={operate}
             readOnly={account?.role === "observer"}
-            onRescue={message=>{setMessage(message);void refresh();}}
+            onRescue={(message) => {
+              setMessage(message);
+              void refresh();
+            }}
           />
         )}
         {view === "Fleet setup" && account?.role !== "observer" && (

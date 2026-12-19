@@ -1,7 +1,7 @@
 "use client";
 import { SearchField } from "./dashboard-ui";
 import { X, Layers, LocateFixed, Warehouse } from "lucide-react";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { type ReactNode, useEffect, useRef, useState, useMemo } from "react";
 import {
   closestNode,
   links,
@@ -11,6 +11,7 @@ import {
   roadPath,
   type Coordinate,
 } from "@/modules/simulation/roads";
+import { localStores } from "@/modules/simulation/geography";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
@@ -46,13 +47,49 @@ export type Pin = {
   name: string;
   status: string;
 };
+function frameStores(view: L.Map, preview: boolean) {
+  const wide = preview && view.getSize().x >= 768;
+  view.fitBounds(L.latLngBounds(localStores.map(({ lat, lng }) => L.latLng(lat, lng))), {
+    paddingTopLeft: [wide ? 410 : 65, 100],
+    paddingBottomRight: [75, 52],
+    maxZoom: 16,
+    animate: false,
+  });
+}
+
+function showWarehouses(view: L.Map) {
+  for (const store of localStores) {
+    const point = L.latLng(store.lat, store.lng);
+    const icon = L.divIcon({
+      className: "rounded-full border-[3px] border-[#25180e] bg-brand shadow-[0_0_0_2px_#ffae79,0_0_0_12px_#ffae7928]",
+      iconSize: [18, 18],
+    });
+    L.marker(point, { icon, title: store.name + " warehouse", alt: store.name + " warehouse" })
+      .bindTooltip(store.name, {
+        permanent: true,
+        direction: "top",
+        offset: [0, -15],
+        opacity: 1,
+        className: "store-label",
+      })
+      .on("click", () => {
+        view.setView(point, 17, { animate: false });
+        if (view.getSize().x >= 768) view.panBy([-180, 0], { animate: false });
+      })
+      .addTo(view);
+  }
+}
+
 export default function FleetMap({
   pins,
   assignments,
+  setup,
 }: {
+  setup?: ReactNode;
   pins: Pin[];
   assignments: { agentId: string; requestId: string; status: string }[];
 }) {
+  const preview = Boolean(setup);
   const [streets, setStreets] = useState(true);
   const [tracked, setTracked] = useState("");
   const [query, setQuery] = useState("");
@@ -75,7 +112,10 @@ export default function FleetMap({
   const framed = useRef(false);
   useEffect(() => {
     if (!container.current) return;
-    const view = L.map(container.current).setView([28.405, 77.326], 15);
+    const view = L.map(container.current, { zoomControl: false, zoomSnap: 0.5 });
+    L.control.zoom({ position: "bottomright" }).addTo(view);
+    frameStores(view, preview);
+    if (preview) showWarehouses(view);
     const base = L.tileLayer(
       process.env.NEXT_PUBLIC_TILE_URL ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
       {
@@ -84,7 +124,7 @@ export default function FleetMap({
           '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
       },
     ).addTo(view);
-    base.setOpacity(0.68);
+    base.setOpacity(0.78);
     const surface = L.canvas({ padding: 0.3 });
     const lanes: Coordinate[][] = [];
     const avenues: Coordinate[][] = [];
@@ -96,10 +136,10 @@ export default function FleetMap({
       }
     });
     for (const [paths, weight, color] of [
-      [lanes, 1.6, "#9cabbc"],
-      [avenues, 3, "#d6c098"],
+      [lanes, 1, "#9cabbc"],
+      [avenues, 2, "#d6c098"],
     ] as const) {
-      L.polyline(paths, { renderer: surface, interactive: false, weight, color, opacity: 0.64 }).addTo(
+      L.polyline(paths, { renderer: surface, interactive: false, weight, color, opacity: 0.32 }).addTo(
         view,
       );
     }
@@ -107,16 +147,19 @@ export default function FleetMap({
     L.control.scale({ imperial: false, position: "bottomleft" }).addTo(view);
     map.current = view;
     view.on("moveend", () => setViewport((value) => value + 1));
-    const observer = new ResizeObserver(() => view.invalidateSize());
+    const observer = new ResizeObserver(() => {
+      view.invalidateSize();
+      if (preview) frameStores(view, true);
+    });
     observer.observe(container.current);
     return () => {
       observer.disconnect();
       view.remove();
       map.current = null;
     };
-  }, []);
+  }, [preview]);
   useEffect(() => {
-    if (!map.current) return;
+    if (!map.current || preview) return;
     const group = L.layerGroup().addTo(map.current);
     const view = map.current;
     const large = couriers.length > 150;
@@ -304,54 +347,68 @@ export default function FleetMap({
       cancelAnimationFrame(frame);
       group.remove();
     };
-  }, [pins, assignments, tracked, warehouse, home, viewport, couriers, byId]);
+  }, [preview, pins, assignments, tracked, warehouse, home, viewport, couriers, byId]);
   return (
     <figure
-      className={`grid overflow-hidden rounded-xl border bg-panel md:grid-cols-[clamp(210px,18vw,280px)_minmax(0,1fr)] ${selected ? "min-[72rem]:grid-cols-[210px_minmax(0,1fr)_220px]" : ""}`}
+      className={
+        preview
+          ? "relative flex flex-1 flex-col bg-panel"
+          : `grid overflow-hidden bg-panel md:grid-cols-[clamp(210px,18vw,280px)_minmax(0,1fr)] ${selected ? "min-[72rem]:grid-cols-[210px_minmax(0,1fr)_220px]" : ""}`
+      }
     >
-      <aside className="roster flex min-w-0 flex-col gap-3 border-t p-4 md:h-[clamp(350px,51vh,780px)] md:border-t-0 md:border-r">
-        <h3>
-          Couriers <small className={badge}>{couriers.length}</small>
-        </h3>
-        <SearchField
-          label="Search couriers"
-          value={query}
-          onChange={(value) => {
-            setQuery(value);
-            setLimit(50);
-          }}
-        />
-        <div className="roster-list min-h-40 flex-1 overflow-auto max-md:max-h-52">
-          {visible.slice(0, limit).map((pin) => (
-            <button
-              className={rosterButton}
-              key={pin.id}
-              aria-pressed={tracked === pin.id}
-              onClick={() => setTracked(pin.id)}
-            >
-              <b>{pin.name}</b>
-              <span
-                className="text-xs font-normal text-muted capitalize before:mr-1.5 before:inline-block before:size-2 before:rounded-full before:bg-slate-400 data-[status=AVAILABLE]:before:bg-emerald-500 data-[status=BUSY]:before:bg-orange-400"
-                data-status={pin.status}
+      {preview ? (
+        <aside className="order-last bg-panel md:absolute md:top-6 md:left-6 md:z-[500] md:w-[352px] md:rounded-xl md:border md:shadow-2xl">
+          {setup}
+        </aside>
+      ) : (
+        <aside className="roster flex min-w-0 flex-col gap-3 border-t p-4 md:h-[clamp(350px,calc(100dvh-322px),1200px)] md:border-t-0 md:border-r">
+          <h3>
+            Couriers <small className={badge}>{couriers.length}</small>
+          </h3>
+          <SearchField
+            label="Search couriers"
+            value={query}
+            onChange={(value) => {
+              setQuery(value);
+              setLimit(50);
+            }}
+          />
+          <div className="roster-list min-h-40 flex-1 overflow-auto max-md:max-h-52">
+            {visible.slice(0, limit).map((pin) => (
+              <button
+                className={rosterButton}
+                key={pin.id}
+                aria-pressed={tracked === pin.id}
+                onClick={() => setTracked(pin.id)}
               >
-                {pin.status.toLowerCase()}
-              </span>
-            </button>
-          ))}
-          {visible.length > limit && (
-            <button className={rosterButton} onClick={() => setLimit(limit + 50)}>
-              Show more couriers
-            </button>
-          )}
-          {!visible.length && <p>{query ? "No matching couriers." : "No courier positions yet."}</p>}
-        </div>
-      </aside>
+                <b>{pin.name}</b>
+                <span
+                  className="text-xs font-normal text-muted capitalize before:mr-1.5 before:inline-block before:size-2 before:rounded-full before:bg-slate-400 data-[status=AVAILABLE]:before:bg-emerald-500 data-[status=BUSY]:before:bg-orange-400"
+                  data-status={pin.status}
+                >
+                  {pin.status.toLowerCase()}
+                </span>
+              </button>
+            ))}
+            {visible.length > limit && (
+              <button className={rosterButton} onClick={() => setLimit(limit + 50)}>
+                Show more couriers
+              </button>
+            )}
+            {!visible.length && <p>{query ? "No matching couriers." : "No courier positions yet."}</p>}
+          </div>
+        </aside>
+      )}
       <div
-        className={`tracking-canvas relative min-w-0 max-md:row-start-1 ${streets ? "street-mode" : ""}`}
+        className={`tracking-canvas relative min-w-0 flex-1 max-md:row-start-1 ${streets ? "street-mode" : ""}`}
       >
         <div
           ref={container}
-          className="dispatch-map h-[clamp(320px,44vh,780px)] md:h-[clamp(350px,51vh,780px)]"
+          className={
+            preview
+              ? "dispatch-map h-[clamp(310px,36dvh,420px)] md:h-[calc(100dvh-97px)] md:min-h-[540px] lg:h-[calc(100dvh-64px)]"
+              : "dispatch-map h-[clamp(320px,44vh,780px)] md:h-[clamp(350px,calc(100dvh-322px),1200px)]"
+          }
           aria-label="Live fleet map"
         />
         <div className="absolute top-3 right-2 z-[450] flex max-w-[calc(100%-66px)] flex-wrap justify-end gap-1 [&_button]:border-line [&_button]:bg-panel [&_button]:text-ink [&_button]:shadow-lg max-md:[&_button]:px-1.5 max-md:[&_button]:text-[11px] max-md:[&_svg]:hidden">
@@ -362,46 +419,50 @@ export default function FleetMap({
           <button
             onClick={() => {
               setTracked("");
-              map.current?.setView([28.405, 77.326], 15);
+              if (map.current) frameStores(map.current, preview);
             }}
           >
             <Warehouse size={14} />
-            Stores
+            {preview ? "All warehouses" : "Stores"}
           </button>
-          <button
-            disabled={!pins.length}
-            onClick={() => {
-              setTracked("");
-              map.current?.fitBounds(L.latLngBounds(pins.map((p) => [p.lat, p.lng])), {
-                padding: [25, 25],
-                maxZoom: 14,
-              });
-            }}
+          {!preview && (
+            <button
+              disabled={!pins.length}
+              onClick={() => {
+                setTracked("");
+                map.current?.fitBounds(L.latLngBounds(pins.map((p) => [p.lat, p.lng])), {
+                  padding: [25, 25],
+                  maxZoom: 14,
+                });
+              }}
+            >
+              <LocateFixed size={14} />
+              Fit fleet
+            </button>
+          )}
+        </div>
+        {!preview && (
+          <div
+            className="map-key flex flex-wrap items-center gap-x-4 gap-y-2 border-t p-3 text-xs [&_span]:inline-flex [&_span]:items-center [&_span]:gap-2 [&_span]:whitespace-nowrap"
+            aria-label="Map legend"
           >
-            <LocateFixed size={14} />
-            Fit fleet
-          </button>
-        </div>
-        <div
-          className="map-key flex flex-wrap items-center gap-x-4 gap-y-2 border-t p-3 text-xs [&_span]:inline-flex [&_span]:items-center [&_span]:gap-2 [&_span]:whitespace-nowrap"
-          aria-label="Map legend"
-        >
-          {couriers.length > 150 && <span>Select a rider for route and customer</span>}
-          {legend.map(([kind, label]) => (
-            <span key={kind}>
-              <i aria-hidden="true" className={markerClass(kind)} />
-              {label}
+            {couriers.length > 150 && <span>Select a rider for route and customer</span>}
+            {legend.map(([kind, label]) => (
+              <span key={kind}>
+                <i aria-hidden="true" className={markerClass(kind)} />
+                {label}
+              </span>
+            ))}
+            <span>
+              <i className="leg-line w-6 border-t-3 border-orange-400" aria-hidden="true" />
+              To warehouse
             </span>
-          ))}
-          <span>
-            <i className="leg-line w-6 border-t-3 border-orange-400" aria-hidden="true" />
-            To warehouse
-          </span>
-          <span>
-            <i className="leg-line w-6 border-t-3 border-teal-400" aria-hidden="true" />
-            To customer
-          </span>
-        </div>
+            <span>
+              <i className="leg-line w-6 border-t-3 border-teal-400" aria-hidden="true" />
+              To customer
+            </span>
+          </div>
+        )}
       </div>
       {selected && (
         <aside className="courier-detail min-w-0 border-l p-4 wrap-anywhere max-[72rem]:col-span-full max-[72rem]:border-t max-md:row-start-2 [&_h3]:my-3">
@@ -438,33 +499,34 @@ export default function FleetMap({
           )}
         </aside>
       )}
-      <section className="col-span-full min-w-0 border-t p-4">
-        <h3>
-          Active trips <small className={badge}>{active.length}</small>
-        </h3>
-        <div className="mt-3 flex gap-2 overflow-x-auto">
-          {active.map((item) => {
-            const courier = byId.get(item.agentId);
-            const delivering = byId.get(item.requestId)?.status === "IN_PROGRESS";
-            return (
-              <button
-                className="grid min-w-[185px] shrink-0 justify-stretch gap-1 border-line border-l-3 border-l-orange-400 bg-transparent text-left text-ink hover:bg-ink/5 aria-pressed:bg-ink/5 data-[delivering=true]:border-l-teal-400"
-                data-delivering={delivering}
-                key={item.requestId}
-                disabled={!courier}
-                aria-pressed={tracked === item.agentId}
-                onClick={() => setTracked(item.agentId)}
-              >
-                <small>
-                  {delivering ? "Delivering" : "Collecting"} · {item.requestId.slice(-8)}
-                </small>
-                <b>{courier?.name ?? "Courier assigned"}</b>
-              </button>
-            );
-          })}
-          {!active.length && <p>Assigned pickups will appear here.</p>}
-        </div>
-      </section>
+      {active.length > 0 && (
+        <section className="col-span-full min-w-0 border-t p-4">
+          <h3>
+            Active trips <small className={badge}>{active.length}</small>
+          </h3>
+          <div className="mt-3 flex gap-2 overflow-x-auto">
+            {active.map((item) => {
+              const courier = byId.get(item.agentId);
+              const delivering = byId.get(item.requestId)?.status === "IN_PROGRESS";
+              return (
+                <button
+                  className="grid min-w-[185px] shrink-0 justify-stretch gap-1 border-line border-l-3 border-l-orange-400 bg-transparent text-left text-ink hover:bg-ink/5 aria-pressed:bg-ink/5 data-[delivering=true]:border-l-teal-400"
+                  data-delivering={delivering}
+                  key={item.requestId}
+                  disabled={!courier}
+                  aria-pressed={tracked === item.agentId}
+                  onClick={() => setTracked(item.agentId)}
+                >
+                  <small>
+                    {delivering ? "Delivering" : "Collecting"} · {item.requestId.slice(-8)}
+                  </small>
+                  <b>{courier?.name ?? "Courier assigned"}</b>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </figure>
   );
 }

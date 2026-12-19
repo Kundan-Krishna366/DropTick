@@ -22,8 +22,14 @@ export default function ThemeToggle() {
   }
 
   return (
-    <button className={secondaryButton} onClick={toggle} aria-label="Light mode" aria-pressed={light}>
-      {light ? <Moon size={16} /> : <Sun size={16} />} {light ? "Dark view" : "Light view"}
+    <button
+      className={secondaryButton + " px-2.5"}
+      title={light ? "Dark view" : "Light view"}
+      onClick={toggle}
+      aria-label="Light mode"
+      aria-pressed={light}
+    >
+      {light ? <Moon size={16} /> : <Sun size={16} />}
     </button>
   );
 }
