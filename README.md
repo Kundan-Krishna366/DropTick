@@ -18,7 +18,9 @@ The backend runs on **Node.js and TypeScript**. Next.js serves the dashboard and
 3. **Collect and deliver.** The assigned rider travels to the warehouse first. After pickup, the rider heads to the customer. Both legs use A* routing on a local street network.
 4. **Finish or retry.** A completed trip frees the rider. If an attempt fails, the order can return to the queue while the failed attempt stays in its history.
 
-## How dispatch picks a rider
+## Rider selection and Pickup Rescue
+
+![Dispatch selects rider B with a score of 0.8 versus A’s 1.9. Before pickup, A’s road route saves two minutes, so a dispatcher can confirm a switch. Savings below 60 seconds keep B assigned.](docs/diagrams/dispatch-rescue.png)
 
 The [dispatcher](src/modules/dispatch/dispatch.service.ts) considers available riders in the same fleet who have no active assignment. It expands the search only if the first radius has no eligible riders. Within that radius, the lowest score wins.
 
@@ -31,7 +33,9 @@ With the default weights, each minute since a rider’s last location update add
 
 Rider B gets the order. The extra 400 metres cost less in the ranking than rider A’s recent workload. The score is a ranking value, so it doesn’t tell you how long either ride will take.
 
-**What if the road layout changes the answer?** Before pickup, [Pickup Rescue](src/modules/dispatch/rescue.ts) compares street routes for up to eight available backups. A dispatcher can switch riders if the fastest backup saves at least 60 seconds. The server checks the assignment and rider availability again before committing the switch.
+**Why switch to rider A?** Suppose the road journey to the warehouse takes B four minutes and A two. Before pickup, [Pickup Rescue](src/modules/dispatch/rescue.ts) compares the assigned rider’s route with up to eight available backups using A*. The two-minute saving qualifies A for a switch. If the fastest backup saves less than 60 seconds, B keeps the order.
+
+When the dispatcher confirms, the server rechecks the assignment, rider availability and time saving. If the comparison still holds, one transaction releases B and reserves A. Otherwise, the dispatcher must compare riders again.
 
 ## How the backend works
 
