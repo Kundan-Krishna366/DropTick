@@ -7,28 +7,49 @@ DropTick is a last-mile delivery simulator for three warehouses in Faridabad, In
 
 A warehouse can run out of riders while another has riders waiting. Set the fleet size and order rate, follow a pickup on the map, then use **Forecasts** to see how a spike in orders would affect each warehouse.
 
+The backend runs on **Node.js and TypeScript**. Next.js serves the dashboard and API, while separate processes advance the simulation, publish events and stream updates to the map.
+
 ## From order to doorstep
+
+![A warehouse packs the order, dispatch reserves a rider, and the rider collects and delivers the package. Failed attempts return to dispatch.](docs/diagrams/delivery.png)
 
 1. **Pack the order.** The simulation creates an order with a warehouse and a nearby customer. The worker marks the package ready for pickup on the next simulation tick.
 2. **Find a rider.** PostGIS searches within 1.5 km, expanding to 3 km by default. The dispatcher scores eligible riders by straight-line distance, location freshness and recent workload.
 3. **Collect and deliver.** The assigned rider travels to the warehouse first. After pickup, the rider heads to the customer. Both legs use A* routing on a local street network.
 4. **Finish or retry.** A completed trip frees the rider. If an attempt fails, the order can return to the queue while the failed attempt stays in its history.
 
+## How dispatch picks a rider
+
+The [dispatcher](src/modules/dispatch/dispatch.service.ts) considers available riders in the same fleet who have no active assignment. It expands the search only if the first radius has no eligible riders. Within that radius, the lowest score wins.
+
+With the default weights, each minute since a rider’s last location update adds 0.1 to the score. Each assignment in the past hour adds 0.5. Here’s an example with two riders whose locations were updated just now.
+
+| Rider | Distance to pickup | Assignments in the last hour | Score |
+| --- | ---: | ---: | ---: |
+| A | 0.4 km | 3 | 0.4 + 1.5 = 1.9 |
+| B | 0.8 km | 0 | **0.8** |
+
+Rider B gets the order. The extra 400 metres cost less in the ranking than rider A’s recent workload. The score is a ranking value, so it doesn’t tell you how long either ride will take.
+
+**What if the road layout changes the answer?** Before pickup, [Pickup Rescue](src/modules/dispatch/rescue.ts) compares street routes for up to eight available backups. A dispatcher can switch riders if the fastest backup saves at least 60 seconds. The server checks the assignment and rider availability again before committing the switch.
+
 ## How the backend works
 
-```mermaid
-flowchart LR
-    A[Next.js API] --> B[(Postgres + PostGIS)]
-    C[BullMQ worker] --> B
-    C --> D[(Redis positions)]
-    B --> E[Outbox publisher] --> F[Kafka] --> G[Socket.IO gateway]
-    D --> G
-    G --> H[Live map]
-```
+![The API and worker write to PostgreSQL. An outbox publisher sends events to Kafka. Rider positions flow through Redis. Both streams reach the live map through Socket.IO.](docs/diagrams/architecture.png)
 
-PostgreSQL stores orders, riders and assignment history. Row locks and unique indexes prevent two workers from reserving the same rider. An idempotency key lets a client retry a dispatch request safely.
+The [BullMQ worker](processes/worker.ts) advances the simulation and dispatches pending orders. The dashboard receives two kinds of updates.
 
-BullMQ schedules simulation ticks and dispatch jobs. Redis holds recent rider positions. The backend saves each delivery change and its event together in PostgreSQL. A separate publisher forwards those events to Kafka, and the Socket.IO gateway updates connected dashboards. The dashboard also polls for fresh data.
+- **Order changes** go through PostgreSQL. The database records each change and its event in the same transaction. The [outbox publisher](processes/events.ts) sends unpublished events to Kafka and marks them published after Kafka acknowledges the batch.
+- **Rider positions** go through Redis. The [Socket.IO gateway](processes/gateway.ts) keeps the latest position for each rider in a 250 ms window and sends a batch to viewers of that fleet. The dashboard also polls for fresh data.
+
+### What happens when something goes wrong?
+
+| Situation | How DropTick handles it |
+| --- | --- |
+| Two workers select the same rider | Row locks and unique indexes protect the active assignment. The dispatcher rechecks availability before reserving the rider. |
+| A client retries after a timeout | Reusing the same idempotency key for the same dispatch request returns the recorded outcome. |
+| A busy rider stops sending location updates | Once the heartbeat expires, the worker marks the attempt failed, takes the rider offline and returns the order to the queue. |
+| The publisher stops after sending a batch | Unmarked events can be sent again after restart. Consumers can use the event ID to identify duplicates. |
 
 ## Reading the dashboard
 
@@ -54,7 +75,12 @@ docker compose exec app npm run seed:operator -- --demo
 
 Open [DropTick](http://localhost:3000) and sign in with `go@demo.io` and `Ride42`.
 
-On the empty map, select **Start simulation**. Use **Manage runs** for later runs.
+### Try a warehouse surge
+
+1. Start a simulation with **20 riders** and **12 orders per minute**. Select the new fleet and follow a busy rider on the map.
+2. After the first 30 seconds, open **Forecasts**. Select **Sector 16** and choose **+100% orders**.
+3. Compare the forecast and scenario columns. Check whether nearby warehouses have enough spare riders to cover the difference. This changes the staffing preview only.
+4. Return to **Normal demand**. Use **Manage runs** to pause or stop the simulation.
 
 If a run stays at tick zero, check `docker compose --profile full ps` and `docker compose --profile full logs --tail=50 worker`. Running `npm run dev` alone starts the web app. The worker advances the simulation and generates orders.
 
