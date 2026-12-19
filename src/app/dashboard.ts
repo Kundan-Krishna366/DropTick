@@ -31,12 +31,11 @@ export type DashboardData = {
     pickupLatitude: number | null;
     pickupLongitude: number | null;
   }[];
-  assignments: {
-    id: string;
-    status: string;
-    requestId: string;
+  activeTrips: {
     agentId: string;
-    distanceKm: number | null;
+    requestId: string;
+    status: string;
+    request: Omit<DashboardData["requests"][number], "assignments">;
   }[];
   counts: Count[];
   requestCounts: Count[];

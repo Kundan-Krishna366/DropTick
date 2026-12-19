@@ -1,16 +1,25 @@
 <h1 align="center">
-  <img src="public/hopline.svg" width="64" alt=""><br>
-  Hopline
+  <img src="public/droptick.svg" width="64" alt=""><br>
+  DropTick
 </h1>
 
-Hopline simulates local deliveries in Faridabad, India. Watch riders on a live map and see whether they can deliver each order in 10 minutes.
+DropTick is a TypeScript dispatch backend with a live simulator for Faridabad, India. It assigns riders, tracks pickups and measures deliveries against a ten-minute target.
 
 ```mermaid
 flowchart LR
-    A[Order placed] --> B[Warehouse packs order]
-    B --> C[Rider picks it up]
-    C --> D[Customer receives it]
+    A[Next.js API] --> B[(Postgres + PostGIS)]
+    C[BullMQ worker] --> B
+    C --> D[(Redis positions)]
+    B --> E[Outbox publisher] --> F[Kafka] --> G[Socket.IO gateway]
+    D --> G
+    G --> H[Live map]
 ```
+
+## How dispatch works
+
+- **Find a rider.** PostGIS filters nearby riders. The default score weighs distance, location freshness and recent workload.
+- **Prevent double booking.** Row locks and unique indexes protect each assignment. An idempotency key makes dispatch retries safe.
+- **Handle failure.** The worker can reassign a failed delivery. The original attempt stays in the order history.
 
 ## What you can try
 
@@ -28,8 +37,12 @@ docker compose --profile full up -d --build
 docker compose exec app npm run seed:operator -- --demo
 ```
 
-Open [Hopline](http://localhost:3000) and sign in with `go@demo.io` and `Ride42`.
+Open [DropTick](http://localhost:3000) and sign in with `go@demo.io` and `Ride42`.
 
-For your first run, open **Simulation**, name your fleet, and select **Start simulation**. The map opens automatically.
+On the empty map, select **Start simulation**. Use **Manage runs** for later runs.
+
+## Three-minute demo
+
+Follow a busy rider from pickup to delivery, then try a demand surge in **AI insights**. Open the [verification guide](docs/technical-guide.md#verification) to show how the tests cover competing assignments, failed deliveries and a 10,000-rider map. The large-fleet check covers browser rendering and search. Sustained dispatch throughput needs a separate load test.
 
 [Technical guide](docs/technical-guide.md) · [MIT license](LICENSE) · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)

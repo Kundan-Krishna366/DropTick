@@ -6,11 +6,23 @@ export async function GET(request:Request){
   try{
     const fleetId=new URL(request.url).searchParams.get("fleetId") || undefined;
     const db=getPrismaClient();
-    const [fleets,agents,requests,assignments,counts,requestCounts,assignmentCounts,distance,[performance]]=await db.$transaction([
+    const [fleets,agents,requests,assignments,activeTrips,counts,requestCounts,assignmentCounts,distance,[performance]]=await db.$transaction([
       db.fleet.findMany({where:{id:fleetId},select:{id:true,name:true},orderBy:{name:"asc"}}),
       db.agent.findMany({where:{fleetId},orderBy:{id:"asc"},take:10000,select:{id:true,fleetId:true,name:true,status:true,currentLatitude:true,currentLongitude:true}}),
       db.deliveryRequest.findMany({where:{fleetId},orderBy:{createdAt:"desc"},take:100,include:{assignments:{where:{status:"ACTIVE"},select:{id:true,agent:{select:{name:true}}}}}}),
       db.assignment.findMany({where:{request:{fleetId}},orderBy:{createdAt:"desc"},take:100}),
+      db.assignment.findMany({
+        where: { status: "ACTIVE", request: { fleetId } },
+        select: {
+          agentId: true, requestId: true, status: true,
+          request: { select: {
+            id: true, status: true, storeName: true, deliveryAddress: true,
+            pickupLatitude: true, pickupLongitude: true, customerLatitude: true, customerLongitude: true,
+          } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 10000,
+      }),
       db.agent.groupBy({by:["status"],orderBy:{status:"asc"},where:{fleetId},_count:true}),
       db.deliveryRequest.groupBy({by:["status"],orderBy:{status:"asc"},where:{fleetId},_count:true}),
       db.assignment.groupBy({by:["status"],orderBy:{status:"asc"},where:{request:{fleetId}},_count:true}),
@@ -39,6 +51,6 @@ export async function GET(request:Request){
         agent.currentLongitude=point.longitude;
       });
     });
-    return successResponse({fleets,agents,requests,assignments,counts,requestCounts,assignmentCounts,performance,averageKm:distance._avg.distanceKm});
+    return successResponse({fleets,agents,requests,assignments,activeTrips,counts,requestCounts,assignmentCounts,performance,averageKm:distance._avg.distanceKm});
   }catch(error){return errorResponse(error);}
 }

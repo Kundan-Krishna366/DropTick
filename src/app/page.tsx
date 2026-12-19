@@ -3,15 +3,20 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState, useRef, useMemo } from "react";
 import { io } from "socket.io-client";
 import FleetInsights from "./fleet-insights";
-import { MapPin, Trash2, X } from "lucide-react";
+import { LogOut, MapPin, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { stages, type Account, type Count, type DashboardData, type SimulationRun } from "./dashboard";
-import FleetSetup from "./fleet-setup";
 import OperatorLogin from "./operator-login";
 import OrderQueue from "./order-queue";
 import SimulationPanel, { SimulationForm } from "./simulation-panel";
 import Brand from "./brand";
 import ThemeToggle from "./theme-toggle";
 const FleetMap = dynamic(() => import("./fleet-map"), { ssr: false });
+class SessionExpired extends Error {
+  constructor() {
+    super("Sign in to continue");
+  }
+}
+
 async function api(path: string, method = "GET", body?: unknown) {
   const response = await fetch("/api/v1/" + path, {
     method,
@@ -19,6 +24,7 @@ async function api(path: string, method = "GET", body?: unknown) {
     body: JSON.stringify(body),
   });
   const result = await response.json();
+  if (!response.ok && result.error?.code === "UNAUTHENTICATED") throw new SessionExpired();
   if (!response.ok) throw new Error(result.error?.message ?? "Operation failed");
   return result.data;
 }
@@ -26,11 +32,10 @@ export default function Home() {
   const [view, setView] = useState("Live map");
   const [data, setData] = useState<DashboardData | null>(null),
     [fleet, setFleet] = useState(""),
-    [message, setMessage] = useState(""),
-    [online, setOnline] = useState(false);
+    [message, setMessage] = useState("");
   const [runs, setRuns] = useState<SimulationRun[] | null>(null);
   useEffect(() => {
-    if (view !== "Simulation") return;
+    if (view !== "Manage runs") return;
     let current = true;
     const load = async () => {
       try {
@@ -67,27 +72,35 @@ export default function Home() {
       const snapshot = await api("overview" + (fleet ? "?fleetId=" + encodeURIComponent(fleet) : ""));
       if (request === revision.current) setData(snapshot);
     } catch (error) {
+      if (request !== revision.current) return;
+      if (error instanceof SessionExpired) {
+        setFleet("");
+        setAccount(null);
+        setData(null);
+        setRuns(null);
+        setView("Live map");
+      }
       setMessage((error as Error).message);
     }
   }, [fleet]);
   useEffect(() => {
     const first = setTimeout(refresh, 0);
-    const timer = setInterval(refresh, 5000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(timer);
-    };
+    return () => clearTimeout(first);
   }, [refresh]);
+  const signedIn = account !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, [refresh, signedIn]);
   useEffect(() => {
     if (!fleet) return;
     const socket = io(process.env.NEXT_PUBLIC_GATEWAY_URL ?? "http://localhost:3001", {
       withCredentials: true,
     });
     socket.on("connect", () => {
-      setOnline(true);
       socket.emit("subscribe", fleet);
     });
-    socket.on("disconnect", () => setOnline(false));
     let scheduled: ReturnType<typeof setTimeout> | undefined;
     socket.on("operation", () => {
       scheduled ??= setTimeout(() => {
@@ -137,10 +150,15 @@ export default function Home() {
   }, [fleet, refresh]);
   async function operate(path: string, method: string, body: unknown) {
     try {
+      if (path === "auth/login") revision.current++;
       const result = await api(path, method, body);
       if (path === "simulations" && method === "POST") {
         setFleet(result.fleetId);
         setView("Live map");
+      } else if (path === "simulations" && result.state === "reset") {
+        setFleet("");
+        setView("Live map");
+        if (!fleet) await refresh();
       } else await refresh();
       setMessage(path === "auth/login" ? "" : "Saved");
       if (path === "simulations") setRuns(await api("simulations"));
@@ -168,13 +186,23 @@ export default function Home() {
                     },
                   ],
             ),
-            ...data.requests.flatMap((r) => {
-              if (
-                r.pickupLatitude === null ||
-                r.pickupLongitude === null ||
-                ["COMPLETED", "CANCELLED"].includes(r.status)
-              )
-                return [];
+            ...data.requests.flatMap((request) =>
+              ["PACKING", "PENDING", "ASSIGNING"].includes(request.status) &&
+              request.pickupLatitude !== null &&
+              request.pickupLongitude !== null
+                ? [
+                    {
+                      id: request.id,
+                      name: (request.storeName ?? "Local") + " warehouse",
+                      status: request.status,
+                      lat: request.pickupLatitude,
+                      lng: request.pickupLongitude,
+                    },
+                  ]
+                : [],
+            ),
+            ...data.activeTrips.flatMap(({ request: r }) => {
+              if (r.pickupLatitude === null || r.pickupLongitude === null) return [];
               const stops = [
                 {
                   id: r.id,
@@ -201,13 +229,33 @@ export default function Home() {
           ],
     [data, view],
   );
+  const logout = (
+    <button
+      className="border-line bg-transparent p-2.5 text-ink hover:bg-ink/10"
+      aria-label="Log out"
+      title="Log out"
+      onClick={async () => {
+        try {
+          await api("auth/logout", "POST");
+          window.location.replace("/");
+        } catch (error) {
+          setMessage((error as Error).message);
+        }
+      }}
+    >
+      <LogOut size={16} />
+      <span className="hidden lg:inline">Log out</span>
+    </button>
+  );
   if (account && !account.fleets.length && account.role !== "admin")
     return (
       <main className="p-6">
         <header className="mb-12 flex flex-wrap items-center justify-between gap-2">
           <Brand />
           <ThemeToggle />
+          {logout}
         </header>
+        {message && <p role="alert">{message}</p>}
         <p>Your account has no assigned fleets.</p>
       </main>
     );
@@ -255,13 +303,7 @@ export default function Home() {
       ],
     },
   ];
-  const navigation = [
-    "Live map",
-    "Deliveries",
-    "AI insights",
-    ...(account?.role !== "observer" ? ["Fleet setup"] : []),
-    ...(account?.role === "admin" ? ["Simulation"] : []),
-  ];
+  const navigation = ["Live map", "Deliveries", "AI insights"];
   const stats = [
     ["Available couriers", count(data.counts, "AVAILABLE")],
     ["Pending pickups", count(data.requestCounts, "PENDING")],
@@ -272,15 +314,15 @@ export default function Home() {
   const firstRun = account?.role === "admin" && !account.fleets.length && !fleet;
   return (
     <main className="flex min-h-dvh flex-col">
-      <header className="flex flex-wrap items-center gap-x-2 border-b bg-panel px-3 sm:px-6 lg:h-16 lg:flex-nowrap [&_h1]:mr-auto [&_h1]:h-14 lg:[&_h1]:mr-8 [&_img]:size-8">
+      <header className="flex flex-wrap items-center gap-x-2 border-b bg-canvas px-2 sm:px-6 lg:h-16 max-sm:gap-x-1 max-sm:[&_h1]:text-2xl max-sm:[&_h1]:gap-1 max-[380px]:[&_h1]:text-[0px] max-sm:[&_button]:min-h-8 max-sm:[&_button]:p-2 lg:flex-nowrap [&_h1]:mr-auto [&_h1]:h-14 lg:[&_h1]:mr-4 [&_img]:size-8">
         <Brand />
         <nav
-          className="order-last flex w-full justify-between lg:order-none lg:mr-auto lg:h-full lg:w-auto lg:gap-6"
+          className="order-last flex w-full justify-between lg:order-none lg:mr-auto lg:w-auto lg:gap-1 lg:rounded-full lg:border lg:bg-panel lg:p-1"
           aria-label="Workspace sections"
         >
           {navigation.map((label) => (
             <button
-              className="rounded-none border-0 border-b-2 bg-transparent px-0 text-[11px] font-medium text-muted hover:text-ink aria-pressed:border-warning aria-pressed:text-ink sm:text-sm"
+              className="min-h-8 border-0 bg-transparent px-1 text-[11px] font-medium text-muted hover:text-ink aria-pressed:bg-ink aria-pressed:text-canvas sm:px-3 sm:text-[13px]"
               key={label}
               aria-pressed={view === label}
               onClick={() => {
@@ -294,12 +336,20 @@ export default function Home() {
         </nav>
         {!firstRun && (
           <>
-            <span className="mr-3 hidden items-center gap-2 text-xs text-muted xl:flex">
-              <i className={online ? "size-2 rounded-full bg-accent" : "size-2 rounded-full bg-muted"} />
-              {online ? "Live stream" : "Auto-refresh"}
-            </span>
+            {account?.role === "admin" && (
+              <button
+                aria-label="Manage runs"
+                title="Manage simulation runs"
+                className="border-line bg-panel p-2.5 text-ink aria-pressed:border-warning"
+                aria-pressed={view === "Manage runs"}
+                onClick={() => setView("Manage runs")}
+              >
+                <SlidersHorizontal size={16} />
+                <span className="hidden xl:inline">Manage runs</span>
+              </button>
+            )}
             <select
-              className="max-w-[27vw] px-1 text-xs sm:w-44 sm:px-3 sm:text-sm"
+              className="max-w-[24vw] rounded-full px-1 text-xs sm:w-44 sm:px-3 sm:text-sm"
               aria-label="Fleet"
               value={fleet}
               onChange={(e) => {
@@ -340,8 +390,9 @@ export default function Home() {
                 return;
               try {
                 await api("fleets/" + fleet, "DELETE");
-                  setAccount({ ...account, fleets: account.fleets.filter((item) => item.id !== fleet) });
+                setAccount({ ...account, fleets: account.fleets.filter((item) => item.id !== fleet) });
                 setFleet("");
+                setView("Live map");
                 setMessage("Fleet deleted");
               } catch (error) {
                 setMessage((error as Error).message);
@@ -352,9 +403,23 @@ export default function Home() {
           </button>
         )}
         <ThemeToggle />
+        {logout}
       </header>
       <div className={live ? "flex flex-1 flex-col" : "mx-auto w-full max-w-[1440px] p-4 sm:p-8"}>
-        {!live && <h2 className="mb-6">{view}</h2>}
+        {!live && (
+          <h2 className="mb-7 flex items-center gap-5 text-4xl tracking-[-.055em] sm:text-5xl">
+            <span>
+              {view}
+              <span aria-hidden="true" className="text-warning">
+                .
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className="h-12 flex-1 bg-[radial-gradient(var(--color-line)_1px,transparent_1px)] bg-size-[6px_6px] mask-r-from-10%"
+            />
+          </h2>
+        )}
         {message && (
           <div className="flex items-center justify-between border-b bg-panel px-4" role="status">
             {message}
@@ -388,24 +453,20 @@ export default function Home() {
             <FleetMap
               key={fleet}
               pins={pins}
-              assignments={data.assignments}
+              assignments={data.activeTrips}
               setup={
                 firstRun && (
-                  <div className="p-5 sm:p-7">
+                  <div className="p-5 sm:p-6">
                     <div className="mb-4 flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-warning">
                       <MapPin size={14} /> Faridabad, India
                     </div>
-                    <h2 className="mb-2 text-[28px]">Fleet operations</h2>
+                    <h2 className="mb-3 text-[32px] tracking-[-.055em]">
+                      Fleet <em className="font-serif font-normal text-warning">operations</em>
+                    </h2>
                     <p className="leading-relaxed">
-                      Start a simulation to follow riders from warehouse pickup to doorstep delivery.
+                      Choose how many riders to send out and how fast orders come in.
                     </p>
                     <SimulationForm operate={operate} initialName="Faridabad Express" />
-                    <button
-                      className="mt-2 w-full bg-transparent text-muted hover:text-ink hover:underline"
-                      onClick={() => setView("Fleet setup")}
-                    >
-                      Create a fleet manually
-                    </button>
                   </div>
                 )
               }
@@ -449,10 +510,7 @@ export default function Home() {
             }}
           />
         )}
-        {view === "Fleet setup" && account?.role !== "observer" && (
-          <FleetSetup fleet={fleet} admin={account?.role === "admin"} operate={operate} />
-        )}
-        {view === "Simulation" && account?.role === "admin" && (
+        {view === "Manage runs" && account?.role === "admin" && (
           <SimulationPanel
             runs={runs}
             operate={operate}

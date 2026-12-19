@@ -18,21 +18,18 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     await page.getByRole("button",{name:"Sign in"}).click();
     await expect(page.getByRole("heading",{name:"Fleet operations"})).toBeVisible();
     await expect(page.getByPlaceholder("Fleet name")).toHaveCount(0);
-    const runsLoaded=page.waitForResponse(response=>response.url().endsWith("/api/v1/simulations") && response.status()===200);
-    await page.getByRole("button",{name:"Simulation",exact:true}).click();
-    await runsLoaded;
-    await expect(page.getByRole("heading",{name:"Simulation runs"})).toBeVisible();
-    await page.getByRole("button",{name:"Fleet setup"}).click();
-    await page.getByPlaceholder("Fleet name").fill(key);
-    await page.getByRole("button",{name:"Create fleet"}).click();
-    await expect(page.getByLabel("Fleet",{exact:true}).locator("option",{hasText:key})).toHaveCount(1);
-    await page.getByLabel("Fleet",{exact:true}).selectOption({label:key});
-    fleetId=await page.getByLabel("Fleet",{exact:true}).inputValue();
+    await expect(page.getByRole("button",{name:"Fleet setup"})).toHaveCount(0);
+    await expect(page.getByRole("button",{name:"Simulation",exact:true})).toHaveCount(0);
     const post=async(path:string,body:unknown)=>{
       const response=await page.request.post("/api/v1/"+path,{data:body,headers:{"Idempotency-Key":key}});
       expect(response.ok(),await response.text()).toBeTruthy();
       return (await response.json()).data;
     };
+    fleetId=String((await post("fleets",{name:key})).id);
+    await page.reload();
+    await page.getByLabel("Fleet",{exact:true}).selectOption({label:key});
+    await page.getByRole("button",{name:"Manage runs"}).click();
+    await expect(page.getByRole("heading",{name:"Simulation runs"})).toBeVisible();
     await post("agents",{fleetId,name:"Courier",email,currentLatitude:28.398,currentLongitude:77.322});
     await page.getByRole("button",{name:"Live map",exact:true}).click();
     await page.getByRole("searchbox",{name:"Search couriers"}).fill("Courier");
@@ -58,6 +55,27 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     const assignment=await post("dispatch",{requestId:request.id});
     await expect(page.locator(".trip-stops")).toContainText("Heading to warehouse",{timeout:12000});
     await expect(page.locator(".trip-stops")).toContainText("Unit 7, Sector 15");
+    const customer = page.locator('.fleet-pin[title*="Unit 7"]');
+    await expect(customer).toHaveCount(1);
+    const checkPosition = async () => {
+      await expect.poll(() => customer.evaluate((node) => {
+        const marker = node.getBoundingClientRect();
+        const pane = node.closest(".leaflet-marker-pane")!.getBoundingClientRect();
+        const transform = new DOMMatrix(getComputedStyle(node).transform);
+        return Math.hypot(marker.x + marker.width/2 - pane.x - transform.e,
+          marker.y + marker.height/2 - pane.y - transform.f);
+      })).toBeLessThan(1);
+    };
+    await checkPosition();
+    await page.locator(".leaflet-control-zoom-out").click();
+    await expect(page.locator(".leaflet-zoom-anim")).toHaveCount(0);
+    await checkPosition();
+    await db.query(`INSERT INTO "DeliveryRequest" (id,"fleetId","pickupLatitude","pickupLongitude","createdAt","updatedAt")
+      SELECT $1::text||'-queue-'||i,$1,28.397,77.322,now(),now() FROM generate_series(1,101) AS i`,[fleetId]);
+    const snapshot=(await (await page.request.get("/api/v1/overview?fleetId="+fleetId)).json()).data;
+    expect(snapshot.requests).toHaveLength(100);
+    expect(snapshot.activeTrips[0].request.id).toBe(request.id);
+    await db.query(`DELETE FROM "DeliveryRequest" WHERE "fleetId"=$1 AND id<>$2`,[fleetId,request.id]);
     await advance("IN_PROGRESS");
     await expect(page.locator(".trip-stops")).toContainText("Delivering now",{timeout:12000});
     await page.getByRole("button",{name:"AI insights"}).click();
@@ -102,18 +120,20 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     const sector=planner.getByRole("row").filter({hasText:"Sector 16"});
     const forecast=Number(await sector.getByRole("cell").nth(4).innerText());
     await expect(sector.getByRole("cell").nth(5)).toHaveText(String(forecast*2));
-    await planner.getByText("Why these recommendations?").click();
-    await expect(planner.getByText(/Sector 16 · Exponential smoothing/)).toBeVisible();
+    await expect(planner.getByText("Why these recommendations?")).toHaveCount(0);
     await planner.getByLabel("Demand surge").selectOption("0");
     await expect(planner.getByText("Scenario orders")).toHaveCount(0);
-    await page.getByText("How the estimates perform").click();
-    await expect(page.getByText(/Mean absolute error/)).toBeVisible();
+    await expect(page.getByText("How the estimates perform")).toHaveCount(0);
     page.once("dialog", dialog=>dialog.dismiss());
     await page.getByRole("button",{name:"Delete fleet"}).click();
     await expect(page.getByLabel("Fleet",{exact:true})).toHaveValue(fleetId);
     page.once("dialog", dialog=>dialog.accept());
     await page.getByRole("button",{name:"Delete fleet"}).click();
     await expect(page.getByLabel("Fleet",{exact:true}).locator("option",{hasText:key})).toHaveCount(0);
+    await page.getByRole("button",{name:"Log out"}).click();
+    await expect(page.getByRole("button",{name:"Sign in"})).toBeVisible();
+    expect((await page.request.get("/api/v1/auth/me")).status()).toBe(401);
+    expect((await db.query('SELECT 1 FROM "OperatorSession" WHERE "operatorId"=$1',[key])).rowCount).toBe(0);
     expect((await db.query('SELECT id FROM "Fleet" WHERE id=$1',[fleetId])).rowCount).toBe(0);
   }finally{
     await db.query('DELETE FROM "Fleet" WHERE name=$1',[key]);
@@ -140,6 +160,9 @@ test("observer sees assigned fleets and cannot change operational data",async({p
     expect((await page.request.get("/api/v1/insights?fleetId="+other)).status()).toBe(403);
     expect((await page.request.get("/api/v1/overview?fleetId="+other)).status()).toBe(403);
     expect((await page.request.post("/api/v1/requests",{data:{fleetId:owned}})).status()).toBe(403);
+    await page.getByRole("button",{name:"Log out"}).click();
+    await expect(page.getByRole("button",{name:"Sign in"})).toBeVisible();
+    expect((await page.request.get("/api/v1/overview?fleetId="+owned)).status()).toBe(401);
   }finally{
     await db.query('DELETE FROM "Fleet" WHERE id IN ($1,$2)',[owned,other]);
     await db.query('DELETE FROM "Operator" WHERE id=$1',[id]);
@@ -160,7 +183,10 @@ test("groups 10,000 street riders and finds the final courier",async({page})=>{
     await page.getByPlaceholder("Email",{exact:true}).fill(email);
     await page.getByPlaceholder("Password").fill(password);
     await page.getByRole("button",{name:"Sign in"}).click();
-    await page.getByRole("button",{name:"Simulation",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Fleet operations"})).toBeVisible();
+    if (await page.getByRole("button",{name:"Manage runs"}).count()) {
+      await page.getByRole("button",{name:"Manage runs"}).click();
+    }
     await page.getByLabel("Simulation fleet name").fill(key);
     await page.getByLabel("Riders",{exact:true}).fill("10000");
     await page.getByRole("button",{name:"Start simulation"}).click();
@@ -176,6 +202,16 @@ test("groups 10,000 street riders and finds the final courier",async({page})=>{
       FROM "Agent" WHERE "fleetId"=(SELECT id FROM "Fleet" WHERE name=$1)`,[key]);
     expect(Number(result.rows[0].starts)).toBeGreaterThan(4000);
     console.log({markers,starts:result.rows[0].starts});
+    await page.getByRole("button",{name:"Manage runs"}).click();
+    const run=page.locator("article").getByText(key,{exact:true}).locator("../..");
+    for(const [action,state] of [["pause","paused"],["resume","running"],["stop","stopped"]]){
+      await run.getByRole("button",{name:action,exact:true}).click();
+      await expect(run.locator("[data-state]")).toHaveAttribute("data-state",state);
+    }
+    page.once("dialog",dialog=>dialog.accept());
+    await run.getByRole("button",{name:"reset",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Fleet operations"})).toBeVisible();
+    expect((await db.query('SELECT id FROM "Fleet" WHERE name=$1',[key])).rowCount).toBe(0);
   } finally {
     await db.query('DELETE FROM "Fleet" WHERE name=$1',[key]);
     await db.query('DELETE FROM "Operator" WHERE id=$1',[key]);

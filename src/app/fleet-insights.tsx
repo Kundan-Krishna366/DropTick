@@ -50,7 +50,7 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
   if (!fleetId) return <p>Select a fleet above to see its forecasts and delivery estimates.</p>;
   if (error) return <p role="alert">{error} · Retrying in 5 seconds</p>;
   if (!report) return <p role="status">Analyzing fleet history…</p>;
-  const { demand, predictions, samples, validation, minutes, activeCount, speed, state } = report;
+  const { demand, predictions, samples, minutes, activeCount, speed, state } = report;
   const plan = planCoverage(demand, report.routes, surge, focus);
   const ready = demand.every((row) => row.expected !== null);
   const alerts = predictions.filter((row) => row.classification !== "On track");
@@ -174,28 +174,6 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
             ))}
           </tbody>
         </DataTable>
-        <details className="space-y-2 border-t p-4">
-          <summary>Why these recommendations?</summary>
-          <p>
-            Each available rider counts once at the nearest warehouse within 2 km. Each queued or
-            forecast order needs one rider. Spare riders can cover nearby shortages by the shortest
-            travel time first. Road times use {speed} km/h between warehouses and exclude traffic, travel
-            to the first warehouse and riders finishing trips.
-          </p>
-          <p>
-            After three historical checks, each warehouse uses the forecast method with the smallest
-            average absolute error. Each check predicts five minutes from the previous 15 minutes. Errors
-            below describe the same checks used to select the method.
-          </p>
-          {demand.map((row) => (
-            <p key={row.store}>
-              <strong>{row.store}</strong> · {row.model} ·{" "}
-              {row.error === null
-                ? "Waiting for 20 minutes of history"
-                : row.error.toFixed(1) + " orders average error across " + row.tests + " checks"}
-            </p>
-          ))}
-        </details>
       </section>
       <section className="my-5 overflow-hidden rounded-xl border bg-panel">
         <div className={sectionTools}>
@@ -273,30 +251,6 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
           </div>
         )}
       </section>
-      <details className="mt-4 border-b py-3.5 [&_p]:mt-3">
-        <summary>How the estimates perform</summary>
-        <p>
-          After ten completions, delivery estimates use the seven closest completed trips by warehouse
-          and pickup and delivery distances. Only trips longer than the time already spent with a rider
-          contribute to remaining time.
-        </p>
-        {validation ? (
-          <p>
-            Mean absolute error at assignment across {validation.count} past trips was{" "}
-            {validation.error.toFixed(2)} min. Using the fleet average gave{" "}
-            {validation.baseline.toFixed(2)} min. Each comparison uses only earlier completions.
-          </p>
-        ) : (
-          <p>
-            Accuracy appears once a trip finishes with at least ten earlier completions available at
-            assignment.
-          </p>
-        )}
-        <p>
-          Demand forecasts compare exponential smoothing, a 15-minute moving average and the previous
-          five minutes. Pauses and idle minutes count as zero arrivals.
-        </p>
-      </details>
     </div>
   );
 }

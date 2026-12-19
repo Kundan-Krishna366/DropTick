@@ -12,7 +12,7 @@ function denied(status: number) {
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname.slice("/api/v1/".length).replace(/\/$/, "");
-  if (["health","health/ready","auth/login"].includes(path)) return NextResponse.next();
+  if (["health","health/ready","auth/login","auth/logout"].includes(path)) return NextResponse.next();
   const operator = await session(request.cookies.get(cookieName)?.value);
   if (!operator) return denied(401);
   if (path === "auth/me") return NextResponse.next();

@@ -1,4 +1,4 @@
-name: Hopline checks
+name: DropTick checks
 on: [push, pull_request]
 jobs:
   checks:

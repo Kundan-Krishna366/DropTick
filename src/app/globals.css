@@ -1,14 +1,18 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-pixel: var(--font-jersey), monospace;
+}
+
 @theme {
-  --color-canvas: #050606;
-  --color-panel: #101212;
+  --color-canvas: #0b0b0c;
+  --color-panel: #151516;
   --color-ink: #f6f6f6;
-  --color-muted: #a7afae;
-  --color-line: #292e2d;
+  --color-muted: #b3b0ac;
+  --color-line: #303031;
   --color-accent: #72e8c7;
-  --color-warning: #ffa55e;
-  --color-brand: #ffae79;
+  --color-warning: #ff823e;
+  --color-brand: #ff914e;
 }
 
 :root { color-scheme: dark; }
@@ -38,12 +42,12 @@
   input { @apply w-full bg-canvas placeholder:text-muted; }
   button, select, summary { @apply cursor-pointer; }
   button {
-    @apply inline-flex items-center justify-center gap-2 border-transparent bg-brand text-[13px] font-semibold text-stone-950 transition enabled:hover:brightness-110;
+    @apply inline-flex items-center justify-center gap-2 rounded-full border-transparent bg-brand text-[13px] font-semibold text-stone-950 transition enabled:hover:brightness-110;
   }
   :disabled { @apply cursor-default opacity-50; }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
-  article { @apply min-w-0 rounded-xl border bg-panel p-4 wrap-anywhere md:p-6; }
-  article h3 { @apply mb-2 text-lg; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-warning; }
+  article { @apply min-w-0 rounded-2xl border bg-panel p-4 wrap-anywhere md:p-6; }
+  article h3 { @apply mb-2 text-xl tracking-[-.035em]; }
   form label { @apply grid gap-1.5 text-[13px] font-medium text-muted; }
   form button { @apply col-span-full; }
   summary { @apply font-semibold; }
@@ -61,7 +65,7 @@
 }
 
 @layer base {
-  th { @apply sticky top-0 z-10 bg-panel text-xs font-medium text-muted; }
+  th { @apply sticky top-0 z-10 bg-panel font-mono text-xs font-medium text-muted; }
   td, th { @apply border-t px-4 py-3 whitespace-nowrap; }
   tbody tr { @apply hover:bg-ink/5; }
   td:first-child { @apply font-semibold; }

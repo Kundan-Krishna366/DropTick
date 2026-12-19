@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="64" height="64">
+  <title>DropTick</title>
+  <rect width="32" height="32" rx="7" fill="#ff914e"/>
+  <path fill="#151514" d="M10 8h17v17H10v-4H6v-2h4v-2H3v-2h7v-2H6v-2h4z"/>
+  <path fill="#ff914e" d="M17 8h3v6h-3zM14 18h2v2h2v2h-2v-2h-2zM18 18h2v2h-2zM20 16h2v2h-2zM22 14h2v2h-2z"/>
+</svg>

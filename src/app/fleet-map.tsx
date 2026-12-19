@@ -61,7 +61,8 @@ function showWarehouses(view: L.Map) {
   for (const store of localStores) {
     const point = L.latLng(store.lat, store.lng);
     const icon = L.divIcon({
-      className: "rounded-full border-[3px] border-[#25180e] bg-brand shadow-[0_0_0_2px_#ffae79,0_0_0_12px_#ffae7928]",
+      className:
+        "rounded-full border-[3px] border-[#25180e] bg-brand shadow-[0_0_0_2px_#ffae79,0_0_0_12px_#ffae7928]",
       iconSize: [18, 18],
     });
     L.marker(point, { icon, title: store.name + " warehouse", alt: store.name + " warehouse" })
@@ -93,6 +94,7 @@ export default function FleetMap({
   const [streets, setStreets] = useState(true);
   const [tracked, setTracked] = useState("");
   const [query, setQuery] = useState("");
+  const [tripLimit, setTripLimit] = useState(40);
   const [limit, setLimit] = useState(50);
   const [viewport, setViewport] = useState(0);
   const couriers = useMemo(() => pins.filter((pin) => riderStates.includes(pin.status)), [pins]);
@@ -176,7 +178,7 @@ export default function FleetMap({
       }
       if (!bounds.contains([pin.lat, pin.lng])) continue;
       if (!rider) {
-        if (large && pin.status === "CUSTOMER") continue;
+        if (pin.status === "CUSTOMER" && (large || tracked)) continue;
         const key = pin.lat + "," + pin.lng;
         if (!stops.has(key) && (!tracked || !large)) singles.push(pin);
         stops.add(key);
@@ -257,7 +259,11 @@ export default function FleetMap({
       const isRider = riderStates.includes(pin.status);
       const kind = isRider || pin.status === "CUSTOMER" ? pin.status : "WAREHOUSE";
       const marker = L.marker([pin.lat, pin.lng], {
-        icon: L.divIcon({ className: markerClass(kind), iconSize: [14, 14] }),
+        icon: L.divIcon({
+          className: "fleet-pin",
+          html: '<span class="' + markerClass(kind) + '"></span>',
+          iconSize: [14, 14],
+        }),
         title: label.textContent,
         zIndexOffset: pin.id === tracked ? 1000 : isRider ? 500 : 0,
         keyboard: isRider,
@@ -505,12 +511,12 @@ export default function FleetMap({
             Active trips <small className={badge}>{active.length}</small>
           </h3>
           <div className="mt-3 flex gap-2 overflow-x-auto">
-            {active.map((item) => {
+            {active.slice(0, tripLimit).map((item) => {
               const courier = byId.get(item.agentId);
               const delivering = byId.get(item.requestId)?.status === "IN_PROGRESS";
               return (
                 <button
-                  className="grid min-w-[185px] shrink-0 justify-stretch gap-1 border-line border-l-3 border-l-orange-400 bg-transparent text-left text-ink hover:bg-ink/5 aria-pressed:bg-ink/5 data-[delivering=true]:border-l-teal-400"
+                  className="grid min-w-[185px] shrink-0 rounded-lg justify-stretch gap-1 border-line border-l-3 border-l-orange-400 bg-transparent text-left text-ink hover:bg-ink/5 aria-pressed:bg-ink/5 data-[delivering=true]:border-l-teal-400"
                   data-delivering={delivering}
                   key={item.requestId}
                   disabled={!courier}
@@ -524,6 +530,11 @@ export default function FleetMap({
                 </button>
               );
             })}
+            {active.length > tripLimit && (
+              <button className="shrink-0" onClick={() => setTripLimit(tripLimit + 40)}>
+                More trips
+              </button>
+            )}
           </div>
         </section>
       )}

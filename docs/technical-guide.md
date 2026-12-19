@@ -1,6 +1,6 @@
-# Hopline technical guide
+# DropTick technical guide
 
-Hopline is a local fleet dispatch simulator. Operators can create fleets, register couriers, submit pickups and follow assignments on a map. PostgreSQL owns delivery state. Redis holds recent positions, and separate processes handle scheduled jobs and event delivery.
+DropTick is a local fleet dispatch simulator. Operators launch a fleet from the map and follow assignments. The API also supports direct fleet creation, rider registration and order submission. PostgreSQL owns delivery state. Redis holds recent positions, and separate processes handle scheduled jobs and event delivery.
 
 ## Local setup
 
@@ -18,7 +18,7 @@ For host development use `docker compose up -d postgres redis`, `npm ci`, `npm r
 
 ## Neighborhood order workflow
 
-Enter customer coordinates in Fleet setup to place an order. Hopline selects the nearest of its three demo stores within a 2 km service area. In Deliveries, mark the order packed to release it for automatic dispatch. A rider confirms pickup, travels to the stored customer location and completes delivery. Orders can be cancelled during packing. In a simulation the worker advances packing at the next tick and performs rider handoff and delivery. Existing pickup-only API clients retain their original workflow.
+Use **Start simulation** on the empty map, then **Manage runs** to pause, resume, stop or create another run. API clients can submit customer coordinates to `POST /api/v1/requests`. DropTick selects the nearest of its three demo stores within a 2 km service area. In Deliveries, mark the order packed to release it for automatic dispatch. A rider confirms pickup, travels to the stored customer location and completes delivery. Orders can be cancelled during packing. In a simulation the worker advances packing at the next tick and performs rider handoff and delivery. Existing pickup-only API clients retain their original workflow.
 
 Dispatch scoring and simulated travel run locally.
 
@@ -28,7 +28,7 @@ In **Deliveries**, choose **Rescue pickup** on a store order with an assigned ri
 
 A dispatcher can confirm a switch when the fastest mapped backup saves at least 60 seconds. The server rechecks the assignment, pickup status, rider availability and routes inside one transaction. It cancels the original assignment, releases that rider and reserves the backup. The order remains assigned and the previous attempt stays in its history. Stale changes return HTTP 409. The dashboard includes the active assignment ID when confirming pickup.
 
-To demonstrate this on a manual fleet, register a rider at 28.405, 77.322019, place an order at 28.396, 77.321 and mark it packed. Once assigned, register another rider near the Sector 15 warehouse at 28.3972251, 77.322019. Open **Rescue pickup** before confirming collection.
+To demonstrate this through the fleet and agent APIs, register a rider at 28.405, 77.322019, place an order at 28.396, 77.321 and mark it packed. Once assigned, register another rider near the Sector 15 warehouse at 28.3972251, 77.322019. Open **Rescue pickup** before confirming collection.
 
 ## AI insights
 
@@ -36,9 +36,9 @@ Select one fleet and open **AI insights**. The dashboard refreshes every 5 secon
 
 - **Delivery watch** shows assigned orders immediately. Initial estimates use straight-line distances and configured speed (20 km/h for manual fleets). After 10 eligible completed store trips it compares warehouse identity and straight-line pickup and drop distances to find seven nearest neighbors. Remaining time averages only trips that lasted longer than the current assignment has already run. Alerts use a 10-minute demo target measured from order placement.
 - **Warehouse demand** shows queues immediately and projects the observed rate after 30 seconds. After five minutes it uses exponential smoothing (35% weight on the newest minute). After 30 minutes it compares smoothing, a 15-minute moving average and the last five minutes of arrivals for each warehouse. Each historical check uses the previous 15 minutes to predict the following five. The lowest mean absolute error across the latest 3–9 non-overlapping forecast windows wins. The reported error is for model selection, so it can be optimistic. Idle and paused minutes count as zero arrivals.
-- **Rider staffing planner** estimates how many local riders could cover the queue and five-minute forecast. Pick a warehouse and try a 25%, 50% or 100% surge. The scenario changes projected arrivals only. Select Normal demand to reset it. Expand **Why these recommendations?** to review each warehouse’s model and error.
+- **Rider staffing planner** estimates how many local riders could cover the queue and five-minute forecast. Pick a warehouse and try a 25%, 50% or 100% surge. The scenario changes projected arrivals only. Select Normal demand to reset it.
 - Each available rider is counted at the nearest warehouse within 2 km using the fleet’s PostgreSQL location snapshot. Each order consumes one rider. The planner reserves local capacity and allocates spare riders to shortfalls in ascending A* road travel time, up to five minutes. It uses configured speed (20 km/h by default for manual fleets), without travel to the source warehouse, traffic, or returning riders. This is an advisory estimate. No assignments or rider locations change.
-- **Model evaluation** compares mean absolute error at assignment against a fleet-average estimate for up to 50 recent trips. Each prediction uses only trips completed before that assignment began.
+- **Model evaluation** in the insights API compares mean absolute error at assignment against a fleet-average estimate for up to 50 recent trips. Each prediction uses only trips completed before that assignment began.
 
 The report considers up to 500 recent completed and the oldest 500 active store assignments with distance and destination data. Times use the wall clock, so pauses or manual completions can distort estimates. These are simulation estimates without live traffic data.
 
@@ -48,6 +48,7 @@ All paths below start with `/api/v1`. The liveness, database readiness and login
 
 | Resource | Operations |
 |---|---|
+| auth/logout | POST revokes the current session and expires its cookie. Repeating the request is safe. |
 | auth/login, auth/me | POST credentials to log in. GET the current role and accessible fleets from auth/me. |
 | fleets, agents, requests | POST create, GET list or GET by ID |
 | agents/:id | PATCH profile or coordinate pair |
@@ -58,7 +59,7 @@ All paths below start with `/api/v1`. The liveness, database readiness and login
 | locations, locations/batch | POST agentId, longitude, latitude and ISO timestamp, or an updates array |
 | simulations | POST name and configuration, GET runs, PATCH id and action |
 | assignments/{id}/rescue | GET comparison, POST with `backupId` to switch before pickup |
-| overview, metrics | GET dashboard snapshot or Prometheus text |
+| overview, metrics | GET a consistent database snapshot with Redis positions or Prometheus metrics. Active trips are fetched separately from the 100 newest orders, up to 10,000 trips. |
 | health, health/ready | GET process liveness or PostgreSQL connectivity |
 
 ## Architecture
@@ -208,7 +209,7 @@ If the map has no tiles, check network access to the configured tile provider. I
 
 ## Delivery status
 
-The browser workflow covers sign-in, fleet creation, registration, dispatch and completion. The broader acceptance suite, full-system throughput benchmarks, comprehensive fleet-scoped UI, expiry recovery, event replay deduplication, large-scale simulation recovery and production security review remain outstanding.
+Browser tests cover sign-in, simulation controls, map alignment, dispatch, pickup rescue, role restrictions and sign-out. Manual fleet and rider setup use the API. The broader acceptance suite, full-system throughput benchmarks, comprehensive fleet-scoped UI, expiry recovery, event replay deduplication, large-scale simulation recovery and production security review remain outstanding.
 
 ### Street routing
 
