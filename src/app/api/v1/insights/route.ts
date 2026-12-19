@@ -52,8 +52,9 @@ export async function GET(request: Request) {
         ) nearest
         WHERE a."fleetId"=${fleetId} AND a.status='AVAILABLE'
         GROUP BY nearest.name`,
-      db.$queryRaw<{now:Date; speed:number|null; state:string|null}[]>`
-        SELECT now() AS now, (config->>'speedKmh')::float8 AS speed, state
+      db.$queryRaw<{now:Date; speed:number|null; state:string|null; delayed:boolean}[]>`
+        SELECT now() AS now, (config->>'speedKmh')::float8 AS speed, state,
+          COALESCE(state='running' AND due < now() - interval '30 seconds', false) AS delayed
         FROM (SELECT 1) clock LEFT JOIN "Simulation" ON "fleetId"=${fleetId}`,
     ], {isolationLevel:"RepeatableRead"});
     if (!fleet) throw new ApplicationError("Fleet not found","FLEET_NOT_FOUND",404);
@@ -73,7 +74,7 @@ export async function GET(request: Request) {
     const demand = data.demand.map(row => ({
       ...row, available: supply.find(zone => zone.store === row.store)?.available ?? 0,
     }));
-    return successResponse({...data, demand, routes:transferTimes(speed), minutes, speed, state:clock.state, activeCount:active[0]?.total ?? 0});
+    return successResponse({...data, demand, routes:transferTimes(speed), minutes, speed, state:clock.state, delayed:clock.delayed, activeCount:active[0]?.total ?? 0});
   } catch(error) {
     return errorResponse(error);
   }

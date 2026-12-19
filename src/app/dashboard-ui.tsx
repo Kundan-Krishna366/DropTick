@@ -2,8 +2,6 @@ import type { ReactNode } from "react";
 import { Search } from "lucide-react";
 
 export const secondaryButton = "border-line bg-panel text-ink hover:bg-ink/5";
-export const formGrid =
-  "mt-5 grid grid-cols-2 items-end gap-4 max-[370px]:grid-cols-1 [&_button]:justify-self-start";
 export const sectionTools = "flex flex-wrap items-center justify-between gap-3 p-4";
 
 export function SearchField({

@@ -55,6 +55,7 @@ services:
       retries: 15
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "127.0.0.1:6380:6379"

@@ -3,8 +3,24 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState, useRef, useMemo } from "react";
 import { io } from "socket.io-client";
 import FleetInsights from "./fleet-insights";
-import { LogOut, MapPin, SlidersHorizontal, Trash2, X } from "lucide-react";
-import { stages, type Account, type Count, type DashboardData, type SimulationRun } from "./dashboard";
+import {
+  Bike,
+  ChevronDown,
+  Package,
+  Timer,
+  LogOut,
+  MapPin,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  stages,
+  type Account,
+  type Count,
+  type DashboardData,
+  type SimulationRun,
+} from "./dashboard";
 import OperatorLogin from "./operator-login";
 import OrderQueue from "./order-queue";
 import SimulationPanel, { SimulationForm } from "./simulation-panel";
@@ -24,7 +40,8 @@ async function api(path: string, method = "GET", body?: unknown) {
     body: JSON.stringify(body),
   });
   const result = await response.json();
-  if (!response.ok && result.error?.code === "UNAUTHENTICATED") throw new SessionExpired();
+  if (!response.ok && path !== "auth/login" && result.error?.code === "UNAUTHENTICATED")
+    throw new SessionExpired();
   if (!response.ok) throw new Error(result.error?.message ?? "Operation failed");
   return result.data;
 }
@@ -69,7 +86,9 @@ export default function Home() {
         if (profile.fleets.length) setFleet(profile.fleets[0].id);
         return;
       }
-      const snapshot = await api("overview" + (fleet ? "?fleetId=" + encodeURIComponent(fleet) : ""));
+      const snapshot = await api(
+        "overview" + (fleet ? "?fleetId=" + encodeURIComponent(fleet) : ""),
+      );
       if (request === revision.current) setData(snapshot);
     } catch (error) {
       if (request !== revision.current) return;
@@ -265,11 +284,13 @@ export default function Home() {
     rows.find((row) => row.status === status)?._count ?? 0;
   const orders = total(data.requestCounts);
   const completed = count(data.requestCounts, "COMPLETED");
-  const activeOrders = count(data.requestCounts, "ASSIGNED") + count(data.requestCounts, "IN_PROGRESS");
+  const activeOrders =
+    count(data.requestCounts, "ASSIGNED") + count(data.requestCounts, "IN_PROGRESS");
   const completionRate = orders ? ((100 * completed) / orders).toFixed(1) + "%" : "—";
   const groups = [
     {
       title: "Couriers",
+      Icon: Bike,
       rows: [
         ["Total couriers", total(data.counts)],
         ["Available", count(data.counts, "AVAILABLE")],
@@ -279,25 +300,30 @@ export default function Home() {
     },
     {
       title: "Orders",
+      Icon: Package,
       rows: [
         ["Total orders", orders],
-        ...Object.entries(stages).map(([status, label]) => [label, count(data.requestCounts, status)]),
+        ...Object.entries(stages).map(([status, label]) => [
+          label,
+          count(data.requestCounts, status),
+        ]),
       ],
     },
     {
       title: "Performance",
+      Icon: Timer,
       rows: [
-        ["Delivered · " + completed + " of " + orders + " orders", completionRate],
+        [orders ? `Delivered · ${completed} of ${orders} orders` : "Delivery rate", completionRate],
         ["Failed rider attempts", count(data.assignmentCounts, "FAILED")],
-        ["Orders placed in the last minute", data.performance.requestsLastMinute],
+        ["Orders in last minute", data.performance.requestsLastMinute],
         [
-          "Average time to first assignment",
+          "Avg. wait for first rider",
           data.performance.meanWaitSeconds === null
             ? "—"
             : data.performance.meanWaitSeconds.toFixed(1) + " s",
         ],
         [
-          "Average straight-line pickup distance per assignment",
+          "Avg. pickup distance (direct)",
           data.averageKm === null ? "—" : data.averageKm.toFixed(2) + " km",
         ],
       ],
@@ -314,7 +340,7 @@ export default function Home() {
   const firstRun = account?.role === "admin" && !account.fleets.length && !fleet;
   return (
     <main className="flex min-h-dvh flex-col">
-      <header className="flex flex-wrap items-center gap-x-2 border-b bg-canvas px-2 sm:px-6 lg:h-16 max-sm:gap-x-1 max-sm:[&_h1]:text-2xl max-sm:[&_h1]:gap-1 max-[380px]:[&_h1]:text-[0px] max-sm:[&_button]:min-h-8 max-sm:[&_button]:p-2 lg:flex-nowrap [&_h1]:mr-auto [&_h1]:h-14 lg:[&_h1]:mr-4 [&_img]:size-8">
+      <header className="flex flex-wrap items-center gap-x-2 border-b bg-canvas px-2 sm:px-6 lg:h-16 max-sm:gap-x-1 max-sm:[&_h1]:text-lg max-sm:[&_h1]:gap-1 max-[380px]:[&_h1]:text-[0px] max-sm:[&_button]:min-h-8 max-sm:[&_button]:p-2 lg:flex-nowrap [&_h1]:mr-auto [&_h1]:h-14 lg:[&_h1]:mr-4 [&_img]:size-8">
         <Brand />
         <nav
           className="order-last flex w-full justify-between lg:order-none lg:mr-auto lg:w-auto lg:gap-1 lg:rounded-full lg:border lg:bg-panel lg:p-1"
@@ -390,7 +416,10 @@ export default function Home() {
                 return;
               try {
                 await api("fleets/" + fleet, "DELETE");
-                setAccount({ ...account, fleets: account.fleets.filter((item) => item.id !== fleet) });
+                setAccount({
+                  ...account,
+                  fleets: account.fleets.filter((item) => item.id !== fleet),
+                });
                 setFleet("");
                 setView("Live map");
                 setMessage("Fleet deleted");
@@ -405,9 +434,13 @@ export default function Home() {
         <ThemeToggle />
         {logout}
       </header>
-      <div className={live ? "flex flex-1 flex-col" : "mx-auto w-full max-w-[1440px] p-4 sm:p-8"}>
+      <div
+        className={
+          live ? "flex flex-1 flex-col" : "mx-auto w-full max-w-[1240px] p-4 sm:p-8"
+        }
+      >
         {!live && (
-          <h2 className="mb-7 flex items-center gap-5 text-4xl tracking-[-.055em] sm:text-5xl">
+          <h2 className="mb-5 flex items-center gap-5 text-3xl sm:text-4xl">
             <span>
               {view}
               <span aria-hidden="true" className="text-warning">
@@ -434,15 +467,34 @@ export default function Home() {
         )}
         {!firstRun && (live || view === "Deliveries") && (
           <section
-            className="flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:gap-6 sm:px-6"
+            className={
+              live
+                ? "flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:gap-6 sm:px-6"
+                : "overflow-hidden rounded-xl border bg-line"
+            }
             aria-label="Current operations"
           >
             {live && <h2 className="sm:text-lg">Fleet operations</h2>}
-            <dl className="grid w-full grid-cols-2 gap-x-6 gap-y-2 sm:flex sm:w-auto">
+            <dl
+              className={
+                live
+                  ? "grid w-full grid-cols-2 gap-x-6 gap-y-2 sm:flex sm:w-auto"
+                  : "grid grid-cols-2 gap-px md:grid-cols-4"
+              }
+            >
               {stats.map(([label, value]) => (
-                <div className="flex items-center justify-between gap-2 text-xs" key={label}>
+                <div
+                  className={
+                    live
+                      ? "flex items-center justify-between gap-2 text-xs"
+                      : "bg-panel px-4 py-3 sm:px-6"
+                  }
+                  key={label}
+                >
                   <dt>{label}</dt>
-                  <dd className="text-base font-semibold">{value.toLocaleString("en-IN")}</dd>
+                  <dd className={live ? "text-base font-semibold" : "mt-1 text-2xl font-semibold"}>
+                    {value.toLocaleString("en-IN")}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -457,35 +509,42 @@ export default function Home() {
               setup={
                 firstRun && (
                   <div className="p-5 sm:p-6">
-                    <div className="mb-4 flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-warning">
-                      <MapPin size={14} /> Faridabad, India
+                    <div className="flex items-center gap-2 text-xs leading-none tracking-wider text-muted uppercase">
+                      <MapPin size={16} className="text-warning" /> Faridabad, India
+                      <span
+                        aria-hidden="true"
+                        className="ml-2 h-4 flex-1 bg-[radial-gradient(var(--color-muted)_1px,transparent_1px)] bg-size-[5px_5px] mask-l-from-0% opacity-50"
+                      />
                     </div>
-                    <h2 className="mb-3 text-[32px] tracking-[-.055em]">
-                      Fleet <em className="font-serif font-normal text-warning">operations</em>
+                    <h2 className="mt-3 text-2xl sm:text-2xl">
+                      Fleet <span className="text-warning">operations</span>
                     </h2>
-                    <p className="leading-relaxed">
-                      Choose how many riders to send out and how fast orders come in.
-                    </p>
                     <SimulationForm operate={operate} initialName="Faridabad Express" />
                   </div>
                 )
               }
             />
             {!firstRun && (
-              <details className="border-y px-5 py-3.5 [&_p]:mt-3">
-                <summary>Operational metrics</summary>
-                <div className="metric-details grid gap-6 py-5 sm:grid-cols-2 lg:grid-cols-3 [&_dd]:font-semibold">
-                  {groups.map((group) => (
-                    <section key={group.title}>
-                      <h3>{group.title}</h3>
-                      <dl>
-                        {group.rows.map(([label, value]) => (
+              <details className="group border-y px-4 sm:px-6">
+                <summary className="flex list-none items-center gap-2 py-3 text-base">
+                  <ChevronDown size={18} className="text-warning group-open:rotate-180" />
+                  Operational metrics
+                </summary>
+                <div className="metric-details mx-auto grid max-w-[1380px] gap-4 pb-5 lg:grid-cols-[1fr_1.7fr_1.4fr]">
+                  {groups.map(({ title, Icon, rows }) => (
+                    <section key={title} className="rounded-xl border bg-panel px-4">
+                      <h3 className="py-3">
+                        <Icon />
+                        {title}
+                      </h3>
+                      <dl className={title === "Orders" ? "grid gap-x-6 sm:grid-cols-2" : ""}>
+                        {rows.map(([label, value]) => (
                           <div
-                            className="flex justify-between gap-4 border-t py-2.5 first:text-accent"
+                            className="flex items-center justify-between gap-3 border-t py-2 first:text-accent"
                             key={label}
                           >
                             <dt>{label}</dt>
-                            <dd>{value}</dd>
+                            <dd className="whitespace-nowrap text-base font-semibold">{value}</dd>
                           </div>
                         ))}
                       </dl>

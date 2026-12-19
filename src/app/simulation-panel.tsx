@@ -1,7 +1,48 @@
 import { useState } from "react";
-import { Play, Activity, MapPinned } from "lucide-react";
-import { formGrid } from "./dashboard-ui";
+import { Play, Activity, MapPinned, Minus, Plus } from "lucide-react";
 import { form, type Operate, type SimulationRun } from "./dashboard";
+
+function Quantity({ name, label, min, max, initial }: {
+  name: string;
+  label: string;
+  min: number;
+  max: number;
+  initial: number;
+}) {
+  const [value, setValue] = useState(String(initial));
+
+  function adjust(step: number) {
+    const next = value === "" ? min : Math.trunc(Number(value)) + step;
+    setValue(String(Math.max(min, Math.min(max, next))));
+  }
+
+  return (
+    <div className="grid gap-1">
+      <label htmlFor={name}>{label}</label>
+      <div className="flex items-center rounded-md border bg-canvas focus-within:border-warning [&_button]:min-h-10 [&_button]:w-8 [&_button]:shrink-0 [&_button]:rounded [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-warning [&_button]:enabled:hover:bg-ink/10">
+        <button type="button" aria-label={`Decrease ${label}`} disabled={value !== "" && Number(value) <= min} onClick={() => adjust(-1)}>
+          <Minus size={16} />
+        </button>
+        <input
+          required
+          type="number"
+          inputMode="numeric"
+          name={name}
+          id={name}
+          min={min}
+          max={max}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className="h-11 border-0 px-0 py-0 text-center text-base font-medium focus-visible:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+        />
+        <button type="button" aria-label={`Increase ${label}`} disabled={Number(value) >= max} onClick={() => adjust(1)}>
+          <Plus size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SimulationForm({
   operate,
   initialName = "",
@@ -12,7 +53,7 @@ export function SimulationForm({
   const [submitting, setSubmitting] = useState(false);
   return (
     <form
-      className={formGrid}
+      className="mt-5 grid grid-cols-2 gap-x-3 gap-y-4 border-t pt-4 [&_label]:gap-1 [&_label]:text-xs [&_label]:leading-5"
       onSubmit={async (e) => {
         const values = form(e);
         setSubmitting(true);
@@ -25,18 +66,13 @@ export function SimulationForm({
       }}
     >
       <label className="col-span-full">
-        Simulation fleet name
-        <input required name="name" defaultValue={initialName} placeholder="e.g. Faridabad Express" />
+        Fleet name
+        <input aria-label="Simulation fleet name" required name="name" maxLength={80} defaultValue={initialName} placeholder="e.g. Faridabad Express" className="h-11 rounded-md text-base text-ink" />
       </label>
-      <label>
-        Riders <input required name="agents" type="number" min="1" max="10000" defaultValue="20" />
-      </label>
-      <label>
-        Orders per minute{" "}
-        <input required name="rate" type="number" min="0" max="6000" defaultValue="12" />
-      </label>
-      <button disabled={submitting} className="w-full">
-        <Play size={16} />
+      <Quantity name="agents" label="Riders" min={1} max={10000} initial={20} />
+      <Quantity name="rate" label="Orders per minute" min={0} max={6000} initial={12} />
+      <button disabled={submitting} className="mt-1 min-h-12 w-full rounded-md text-sm">
+        <Play size={15} fill="currentColor" />
         {submitting ? "Starting…" : "Start simulation"}
       </button>
     </form>

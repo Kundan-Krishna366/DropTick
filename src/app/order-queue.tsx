@@ -25,6 +25,32 @@ export default function OrderQueue({
       [r.id, r.storeName, r.deliveryAddress].some((value) => value?.toLowerCase().includes(query)),
   );
 
+  if (!data.requests.length) {
+    return (
+      <section className="my-5 rounded-xl border bg-panel">
+        <h3 className="border-b p-4">
+          <Package /> Order queue
+        </h3>
+        <div className="px-4 py-10 text-center">
+          <h4 className="mb-1 text-xl font-semibold">No orders yet</h4>
+          <p>Orders appear here automatically when a simulation generates them.</p>
+          <ol className="mt-6 flex flex-wrap justify-center gap-x-3 text-warning">
+            {["Packing", "Ready for pickup", "Rider assigned", "Out for delivery", "Delivered"].map(
+              (label) => (
+                <li
+                  key={label}
+                  className="after:ml-3 after:text-muted after:content-['›'] last:after:hidden"
+                >
+                  {label}
+                </li>
+              ),
+            )}
+          </ol>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="my-5 overflow-hidden rounded-xl border bg-panel">
       {rescue && (
@@ -48,7 +74,7 @@ export default function OrderQueue({
         </div>
         <SearchField
           label="Search orders"
-          placeholder="Order, store or address"
+          placeholder="Order, store, address"
           value={orderQuery}
           onChange={setOrderQuery}
         />
@@ -87,7 +113,7 @@ export default function OrderQueue({
                 <td data-label="Store">{request.storeName ?? "Manual pickup"}</td>
                 <td data-label="Stage">
                   <span
-                    className="rounded-full bg-ink/5 px-2 py-1 text-xs text-warning data-[status=COMPLETED]:text-accent data-[status=IN_PROGRESS]:text-accent data-[status=CANCELLED]:text-muted"
+                    className="rounded-full bg-ink/5 px-2 py-1 text-xs font-medium text-warning data-[status=COMPLETED]:text-accent data-[status=IN_PROGRESS]:text-accent data-[status=CANCELLED]:text-muted"
                     data-status={request.status}
                   >
                     {stages[request.status]}
@@ -101,7 +127,9 @@ export default function OrderQueue({
                         <button onClick={() => update("PENDING")}>Mark packed</button>
                       )}
                       {request.status === "PENDING" && (
-                        <button onClick={() => operate("dispatch", "POST", { requestId: request.id })}>
+                        <button
+                          onClick={() => operate("dispatch", "POST", { requestId: request.id })}
+                        >
                           Assign rider
                         </button>
                       )}
@@ -156,11 +184,17 @@ export default function OrderQueue({
         </tbody>
       </DataTable>
       {!ordersShown.length && (
-        <p className="p-8 text-center">
-          {stage || query
-            ? "No matching orders. Try another stage or search."
-            : "Orders will appear here as they arrive."}
-        </p>
+        <div className="space-y-3 p-8 text-center">
+          <p>No orders match these filters.</p>
+          <button
+            onClick={() => {
+              setStage("");
+              setOrderQuery("");
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
       )}
     </section>
   );

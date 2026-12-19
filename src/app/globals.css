@@ -65,7 +65,7 @@
 }
 
 @layer base {
-  th { @apply sticky top-0 z-10 bg-panel font-mono text-xs font-medium text-muted; }
+  th { @apply sticky top-0 z-10 bg-canvas text-xs font-medium text-muted; }
   td, th { @apply border-t px-4 py-3 whitespace-nowrap; }
   tbody tr { @apply hover:bg-ink/5; }
   td:first-child { @apply font-semibold; }

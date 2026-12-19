@@ -45,7 +45,7 @@ export default function DeliverySkyline() {
           key={name}
           className={`absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center ${position}`}
         >
-          <span className="absolute bottom-full mb-3 font-mono text-[10px] tracking-wider whitespace-nowrap text-ink uppercase sm:text-xs">
+          <span className="absolute bottom-full mb-3 bg-canvas px-1 text-base sm:bg-transparent tracking-wider whitespace-nowrap text-ink uppercase sm:text-lg">
             {name}
           </span>
           <div className="rounded-full border border-warning bg-canvas p-2 text-warning sm:p-3">

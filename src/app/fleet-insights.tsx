@@ -13,6 +13,7 @@ type Report = Omit<Insights, "demand"> & {
   activeCount: number;
   speed: number;
   state: string | null;
+  delayed: boolean;
 };
 
 export default function FleetInsights({ fleetId }: { fleetId: string }) {
@@ -53,6 +54,7 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
   const { demand, predictions, samples, minutes, activeCount, speed, state } = report;
   const plan = planCoverage(demand, report.routes, surge, focus);
   const ready = demand.every((row) => row.expected !== null);
+  const hasDemand = plan.rows.some((row) => row.waiting || row.arrivals);
   const alerts = predictions.filter((row) => row.classification !== "On track");
   const ordered = [...alerts, ...predictions.filter((row) => row.classification === "On track")];
 
@@ -61,10 +63,26 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
   const current = Math.max(0, Math.min(page, pages - 1));
   return (
     <div className="[&_section>p]:px-4 [&_section>p]:pb-4">
-      <p>
-        Updated {new Date(report.asOf).toLocaleTimeString()} · {activeCount} active store trips ·{" "}
-        {samples} completed trips used{state && " · Simulation " + state}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-y py-3">
+        {state && (
+          <span className={report.delayed ? "text-warning" : ""}>
+            Simulation {report.delayed ? "delayed" : state}
+          </span>
+        )}
+        <p>
+          <span className="text-ink">{activeCount}</span> active store trips
+        </p>
+        <p>
+          <span className="text-ink">{samples}</span> completed trips used
+        </p>
+        <p className="sm:ml-auto">Updated {new Date(report.asOf).toLocaleTimeString()}</p>
+      </div>
+      {report.delayed && (
+        <p role="alert" className="mt-4 text-warning">
+          Simulation updates are overdue. Check that the worker is running before using these
+          forecasts.
+        </p>
+      )}
       <section
         className="my-5 overflow-hidden rounded-xl border bg-panel"
         aria-label="Rider staffing planner"
@@ -75,9 +93,11 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
               <BrainCircuit />
               Rider staffing planner
             </h3>
-            <span>Next 5 minutes · {surge ? "What-if scenario" : "Live forecast"}</span>
+            <span className="text-muted">
+              Next 5 minutes · {surge ? "What-if scenario" : "Live forecast"}
+            </span>
           </div>
-          <div className="flex flex-wrap gap-2 max-md:[&_select]:max-w-40">
+          <div className="flex flex-wrap gap-2 max-md:w-full max-md:[&_select]:flex-1">
             <select
               aria-label="Surge warehouse"
               value={focus}
@@ -107,19 +127,24 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
           </div>
         </div>
         <div
-          className="mx-4 mb-3 rounded-lg border-l-3 border-accent bg-accent/5 px-4 py-3 leading-relaxed data-[short=true]:border-warning data-[short=true]:bg-warning/5"
+          className="mx-4 mb-3 rounded-lg border-l-3 border-accent bg-accent/5 px-4 py-3 data-[idle=true]:border-line data-[idle=true]:bg-canvas data-[short=true]:border-warning data-[short=true]:bg-warning/5"
+          data-idle={!hasDemand}
           data-short={plan.remaining > 0}
           aria-live="polite"
         >
-          <strong>
+          <strong className="font-semibold">
             {plan.shortage
               ? "Rider shortfall · " + plan.shortage + " before moves, " + plan.remaining + " after"
-              : "Local riders cover projected orders"}
+              : !hasDemand
+                ? "Waiting for orders"
+                : !ready
+                  ? "Local riders cover the current queue"
+                  : "Local riders cover projected orders"}
           </strong>
           {plan.moves.map((move) => (
             <div key={move.from + move.to}>
-              Move {move.riders} {move.riders === 1 ? "rider" : "riders"} from {move.from} to {move.to} ·{" "}
-              {move.minutes} min by road
+              Move {move.riders} {move.riders === 1 ? "rider" : "riders"} from {move.from} to{" "}
+              {move.to} · {move.minutes} min by road
             </div>
           ))}
           {plan.remaining > 0 && (
@@ -181,12 +206,12 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
             <Timer />
             Delivery watch
           </h3>
-          <span>{targetMinutes} min target from order placement</span>
+          <span className="text-warning">{targetMinutes} min target from order placement</span>
         </div>
         {samples < minimumExamples ? (
           <p>
-            Early estimates use straight-line distance at {speed} km/h · {samples} of {minimumExamples}{" "}
-            completed store trips for learned estimates.
+            Early estimates use straight-line distance at {speed} km/h · {samples} of{" "}
+            {minimumExamples} completed store trips for learned estimates.
           </p>
         ) : (
           <p>Estimates use similar completed deliveries.</p>
@@ -197,7 +222,7 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
           </p>
         )}
         {!ordered.length ? (
-          <p>No active store deliveries to estimate.</p>
+          <p>Estimates appear here when a rider is assigned.</p>
         ) : (
           <DataTable>
             <thead>
