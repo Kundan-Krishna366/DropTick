@@ -23,7 +23,7 @@ export default function OperatorLogin({ message, operate }: { message: string; o
       </header>
       <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center px-5 py-6 text-center">
         <p className="mb-5 font-mono text-[11px] tracking-[.16em] uppercase">
-          Last-mile dispatch simulator
+          Dispatch simulator
         </p>
         <h2 className="mx-auto font-pixel text-[clamp(2rem,13vw,8rem)] leading-[.82] font-normal tracking-normal">
           From warehouse
