@@ -329,7 +329,7 @@ export default function Home() {
       ],
     },
   ];
-  const navigation = ["Live map", "Deliveries", "AI insights"];
+  const navigation = ["Live map", "Deliveries", "Forecasts"];
   const stats = [
     ["Available couriers", count(data.counts, "AVAILABLE")],
     ["Pending pickups", count(data.requestCounts, "PENDING")],
@@ -556,7 +556,7 @@ export default function Home() {
           </>
         )}
 
-        {view === "AI insights" && <FleetInsights key={fleet} fleetId={fleet} />}
+        {view === "Forecasts" && <FleetInsights key={fleet} fleetId={fleet} />}
         {view === "Deliveries" && (
           <OrderQueue
             key={fleet}

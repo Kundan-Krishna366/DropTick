@@ -1,9 +1,8 @@
-.git
-.next
+.*
 node_modules
-.env*
-.aws
-.codex
-.agents
 *.tsbuildinfo
+coverage
+test-results
+playwright-report
+*.pem
 cyber.java

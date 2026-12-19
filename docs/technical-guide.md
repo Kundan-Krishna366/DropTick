@@ -30,9 +30,9 @@ A dispatcher can confirm a switch when the fastest mapped backup saves at least 
 
 To demonstrate this through the fleet and agent APIs, register a rider at 28.405, 77.322019, place an order at 28.396, 77.321 and mark it packed. Once assigned, register another rider near the Sector 15 warehouse at 28.3972251, 77.322019. Open **Rescue pickup** before confirming collection.
 
-## AI insights
+## Forecasts
 
-Select one fleet and open **AI insights**. The dashboard refreshes every 5 seconds using `GET /api/v1/insights?fleetId=...`. All calculations run locally and leave dispatch decisions unchanged.
+Select one fleet and open **Forecasts**. The dashboard refreshes every 5 seconds using `GET /api/v1/insights?fleetId=...`. All calculations run locally and leave dispatch decisions unchanged.
 
 - **Delivery watch** shows assigned orders immediately. Initial estimates use straight-line distances and configured speed (20 km/h for manual fleets). After 10 eligible completed store trips it compares warehouse identity and straight-line pickup and drop distances to find seven nearest neighbors. Remaining time averages only trips that lasted longer than the current assignment has already run. Alerts use a 10-minute demo target measured from order placement.
 - **Warehouse demand** shows queues immediately and projects the observed rate after 30 seconds. After five minutes it uses exponential smoothing (35% weight on the newest minute). After 30 minutes it compares smoothing, a 15-minute moving average and the last five minutes of arrivals for each warehouse. Each historical check uses the previous 15 minutes to predict the following five. The lowest mean absolute error across the latest 3–9 non-overlapping forecast windows wins. The reported error is for model selection, so it can be optimistic. Idle and paused minutes count as zero arrivals.
@@ -207,9 +207,9 @@ On the same CPU with Node 24.18.0, four concurrent 100-update ingestion batches 
 
 If the map has no tiles, check network access to the configured tile provider. If readiness fails, inspect `docker compose ps`, database credentials and migration status. If jobs stall, inspect worker logs and Redis availability.
 
-## Delivery status
+## Test coverage and limits
 
-Browser tests cover sign-in, simulation controls, map alignment, dispatch, pickup rescue, role restrictions and sign-out. Manual fleet and rider setup use the API. The broader acceptance suite, full-system throughput benchmarks, comprehensive fleet-scoped UI, expiry recovery, event replay deduplication, large-scale simulation recovery and production security review remain outstanding.
+Browser tests cover sign-in, simulation controls, map alignment, dispatch, pickup rescue, role restrictions and sign-out. Manual fleet and rider setup use the API. The browser tests do not establish sustained dispatch throughput or recovery at scale. Session expiry, duplicate event replay and fleet access controls need further testing before production use.
 
 ### Street routing
 

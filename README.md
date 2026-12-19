@@ -3,9 +3,9 @@
   DropTick
 </h1>
 
-DropTick simulates last-mile deliveries from three neighborhood warehouses in Faridabad, India. Choose a fleet size and an order rate, then watch riders collect packages and deliver them along local streets. The goal is to see when a fleet can meet a **ten-minute target from order placement** and where delays start.
+DropTick is a last-mile delivery simulator for three warehouses in Faridabad, India. It tracks how long each order takes from placement to delivery against a ten-minute target.
 
-For example, a warehouse can have a growing queue even when riders are free elsewhere in the city. DropTick lets you trace individual orders, inspect the dispatch decision and test how a surge at one warehouse would change staffing needs.
+A warehouse can run out of riders while another has riders waiting. Set the fleet size and order rate, follow a pickup on the map, then use **Forecasts** to see how a spike in orders would affect each warehouse.
 
 ## From order to doorstep
 
@@ -36,7 +36,7 @@ BullMQ schedules simulation ticks and dispatch jobs. Redis holds recent rider po
 | --- | --- |
 | **Live map** | Select a courier to follow the pickup and delivery. Expand **Operational metrics** for rider availability, order stages and performance across the selected fleet. |
 | **Deliveries** | Search the 100 most recent orders or filter by stage. Before pickup, **Rescue pickup** compares nearby riders and allows a switch if it could save at least a minute. |
-| **AI insights** | Check which trips may miss the target. Try a 25%, 50% or 100% demand surge to preview staffing gaps without moving riders. |
+| **Forecasts** | Check which trips may miss the target. Try a 25%, 50% or 100% demand surge to preview staffing gaps without moving riders. |
 
 **Delivery rate** counts delivered orders divided by all orders, including open and cancelled orders. Failed attempts are counted separately because one order can need several riders. A dash means there is no measurement yet.
 
@@ -58,8 +58,8 @@ On the empty map, select **Start simulation**. Use **Manage runs** for later run
 
 If a run stays at tick zero, check `docker compose --profile full ps` and `docker compose --profile full logs --tail=50 worker`. Running `npm run dev` alone starts the web app. The worker advances the simulation and generates orders.
 
-## Try a short demo
+## Tests
 
-Follow a busy rider from pickup to delivery, then try a demand surge in **AI insights**. Open the [verification guide](docs/technical-guide.md#verification) to show how the tests cover competing assignments, failed deliveries and a 10,000-rider map. The large-fleet check covers browser rendering and search. Sustained dispatch throughput needs a separate load test.
+Run `npm test` for unit tests. The [verification guide](docs/technical-guide.md#verification) covers database setup, integration tests and browser tests. These checks include concurrent dispatch attempts, failed deliveries and rider search on a map with 10,000 riders. The map test measures browser behavior only.
 
 [Technical guide](docs/technical-guide.md) · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)

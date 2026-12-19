@@ -1,7 +1,7 @@
 "use client";
 
 import { DataTable, sectionTools } from "./dashboard-ui";
-import { BrainCircuit, Timer } from "lucide-react";
+import { UsersRound, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { planCoverage, type Transfer, type Zone } from "@/modules/insights/planner";
 import { minimumExamples, targetMinutes, type Insights } from "@/modules/insights/model";
@@ -90,7 +90,7 @@ export default function FleetInsights({ fleetId }: { fleetId: string }) {
         <div className={sectionTools}>
           <div>
             <h3>
-              <BrainCircuit />
+              <UsersRound />
               Rider staffing planner
             </h3>
             <span className="text-muted">

@@ -78,7 +78,7 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     await db.query(`DELETE FROM "DeliveryRequest" WHERE "fleetId"=$1 AND id<>$2`,[fleetId,request.id]);
     await advance("IN_PROGRESS");
     await expect(page.locator(".trip-stops")).toContainText("Delivering now",{timeout:12000});
-    await page.getByRole("button",{name:"AI insights"}).click();
+    await page.getByRole("button",{name:"Forecasts"}).click();
     await expect(page.getByText(/Early estimates use/)).toBeVisible();
     await expect(page.getByRole("row").filter({hasText:request.id.slice(-8)})).toBeVisible();
     await expect(page.getByRole("columnheader",{name:"Since launch"})).toBeVisible();
@@ -97,7 +97,7 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
     await expect(metrics.getByText("33.3%")).toBeVisible();
     await expect(metrics.locator("dl > div").filter({hasText:"Failed rider attempts"}).locator("dd")).toHaveText("1");
     await expect(metrics.locator("dl > div").filter({hasText:"Offline"}).locator("dd")).toHaveText("0");
-    await page.getByRole("button",{name:"AI insights"}).click();
+    await page.getByRole("button",{name:"Forecasts"}).click();
     await expect(page.getByText(/1 of 10 completed store trips/)).toBeVisible();
     await db.query(`UPDATE "Fleet" SET "createdAt"=now()-interval '20 minutes' WHERE id=$1`,[fleetId]);
     await db.query(`INSERT INTO "DeliveryRequest" (id,"fleetId","storeName","pickupLatitude","pickupLongitude","customerLatitude","customerLongitude",status,"createdAt","updatedAt")
@@ -110,7 +110,7 @@ test("operator signs in, creates a fleet, dispatches and completes a delivery",a
         now()-i*interval '6 minutes',now()-i*interval '6 minutes'+interval '4 minutes'
         FROM generate_series(0,12) AS i`,[fleetId,assignment.agentId]);
     await page.getByRole("button",{name:"Deliveries",exact:true}).click();
-    await page.getByRole("button",{name:"AI insights"}).click();
+    await page.getByRole("button",{name:"Forecasts"}).click();
     await expect(page.getByText("On track",{exact:true})).toBeVisible();
     await expect(page.getByRole("columnheader",{name:"Forecast orders"})).toBeVisible();
     const planner=page.getByRole("region",{name:"Rider staffing planner"});
